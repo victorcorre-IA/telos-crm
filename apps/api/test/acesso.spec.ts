@@ -48,6 +48,13 @@ afterAll(async () => {
   await deleteApp(admin);
 });
 
+it('responde à sondagem de inicialização sem credenciais', async () => {
+  const resposta = await fetch(`${await app.getUrl()}/healthz`);
+
+  expect(resposta.status).toBe(200);
+  expect(await resposta.json()).toEqual({ status: 'ok' });
+});
+
 async function entrar(claims: typeof gestor) {
   const email = `gestor-${randomUUID()}@example.test`;
   const usuario = await auth.createUser({ email, password: senha });

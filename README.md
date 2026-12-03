@@ -113,3 +113,7 @@ TELOS_DEMO_LINHA=ia TELOS_DEMO_CHAT_ID=456789012345678@lid TELOS_DEMO_NOME='Luan
 Na Conversa de Júlia, acompanhe a Rajada, a Passagem, a fala literal e a leitura da IA. Na de Luana, o Briefing sinaliza o possível Opt-out. O aviso aparece no histórico e sai pelo simulador do WAHA quando a janela da Linha está aberta. Clique em **Assumir conversa** e depois em **Devolver ao bot** para observar a volta ao Pré-atendimento.
 
 O [ADR 0013](docs/adr/0013-passagem-para-humano-e-ativacao-do-envio-da-ia.md) descreve a ativação do envio por Empresa e as regras da Passagem.
+
+## Cloud Run e BigQuery
+
+O [guia de operação](docs/deploy-cloud-run-e-bigquery.md) mostra como exercitar a imagem e exportar dados do Firestore Emulator e como preparar a primeira publicação em um projeto Google Cloud autorizado.

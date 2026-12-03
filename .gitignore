@@ -9,3 +9,8 @@ firestore-debug.log
 playwright-report/
 test-results/
 database-debug.log
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+*.tfplan
