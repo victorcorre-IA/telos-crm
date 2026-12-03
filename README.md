@@ -75,3 +75,15 @@ Com os emuladores, a API e a Central rodando, execute `pnpm seed:distribuicao`. 
    ```
 
 Use um novo ID de Contato para repetir o fluxo desde a Carteira de leads. Sem presença, Plantão, Jornada ativa ou Capacidade, a Conversa permanece na Fila.
+
+## Experimentar Sem Elegível e Devolução ao rodízio
+
+No ambiente local, inicie a API com os prazos reduzidos para acompanhar o fluxo na Central.
+
+```sh
+TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS=1000 TELOS_DEVOLUCAO_DEMO_PRAZO_MS=12000 pnpm dev:api
+```
+
+Com a Gestora e os dois Atendentes da demonstração conectados, deixe Ana e Bruno fora de Plantão e envie uma mensagem de um Contato novo. Ao fim das cinco novas tentativas, a Gestora vê **Sem Atendente Elegível** e os Atendentes continuam vendo a Conversa na Fila. Em seguida, ligue o Plantão da Ana, envie uma mensagem de outro Contato e confirme que ela recebeu a Conversa. Ligue o Plantão do Bruno e aguarde os 12 segundos com a Conversa sem resposta. A Central passa a mostrar **Bruno Lima** e **Devolução ao rodízio**.
+
+No ambiente regular, a Distribuição tenta novamente a cada 60 segundos e a Devolução usa `TELOS_DEVOLUCAO_MINUTOS`, com padrão de cinco minutos.

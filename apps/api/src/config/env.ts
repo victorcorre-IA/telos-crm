@@ -7,6 +7,24 @@ const configSchema = z
     FIREBASE_PROJECT_ID: z.string().min(1),
     FIREBASE_DATABASE_URL: z.url({ protocol: /^https$/ }).optional(),
     FIREBASE_DATABASE_EMULATOR_HOST: z.string().min(1).optional(),
+    TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS: z.coerce
+      .number()
+      .int()
+      .min(650)
+      .max(60_000)
+      .optional(),
+    TELOS_DEVOLUCAO_MINUTOS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(1_440)
+      .default(5),
+    TELOS_DEVOLUCAO_DEMO_PRAZO_MS: z.coerce
+      .number()
+      .int()
+      .min(650)
+      .max(60_000)
+      .optional(),
     TELOS_DISTRIBUICAO_LOCAL: z
       .enum(['1', '0'])
       .optional()
@@ -31,6 +49,13 @@ const configSchema = z
     WAHA_WEBHOOK_HMAC_KEY: z.string().min(32),
     WEB_ORIGIN: z.url().transform((value) => new URL(value).origin),
   })
+  .refine(
+    (env) =>
+      (env.TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS === undefined &&
+        env.TELOS_DEVOLUCAO_DEMO_PRAZO_MS === undefined) ||
+      env.FIREBASE_PROJECT_ID === 'demo-telos',
+    { path: ['TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS'] },
+  )
   .refine(
     (env) =>
       !env.FIREBASE_PROJECT_ID.startsWith('demo-') ||
@@ -88,6 +113,8 @@ export function validateConfig(input: unknown) {
   }
   return {
     ...env,
+    TELOS_DEVOLUCAO_PRAZO_MS:
+      env.TELOS_DEVOLUCAO_DEMO_PRAZO_MS ?? env.TELOS_DEVOLUCAO_MINUTOS * 60_000,
     FIREBASE_DATABASE_URL:
       env.FIREBASE_DATABASE_URL ??
       `https://${env.FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`,

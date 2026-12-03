@@ -93,6 +93,20 @@ export class PerfisRepository {
     });
   }
 
+  async liberarConversa(
+    transaction: Transaction,
+    empresaId: string,
+    uid: string,
+  ) {
+    const ref = this.atendente(empresaId, uid);
+    const doc = await transaction.get(ref);
+    if (!doc.exists) return;
+    const { conversasAbertas } = perfilAtendenteSchema.parse(doc.data());
+    transaction.update(ref, {
+      conversasAbertas: Math.max(0, conversasAbertas - 1),
+    });
+  }
+
   async buscarAtendentesOnline(
     transaction: Transaction,
     empresaId: string,

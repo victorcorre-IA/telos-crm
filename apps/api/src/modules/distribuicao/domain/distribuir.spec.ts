@@ -64,6 +64,30 @@ describe('Distribuição', () => {
     ).toBeNull();
   });
 
+  it('exclui o antigo Dono da conversa até o instante de expiração', () => {
+    const exclusao = [{ uid: 'bruno', ate: new Date('2026-12-03T13:31:00Z') }];
+    expect(
+      decidirDistribuicao(
+        'bruno',
+        [antigo, dono],
+        ambos,
+        agora,
+        fuso,
+        exclusao,
+      ),
+    ).toEqual({ uid: 'ana', criterio: 'rodizio' });
+    expect(
+      decidirDistribuicao(
+        'bruno',
+        [antigo, dono],
+        ambos,
+        new Date('2026-12-03T13:31:00Z'),
+        fuso,
+        exclusao,
+      ),
+    ).toEqual({ uid: 'bruno', criterio: 'carteira' });
+  });
+
   it('avalia a Jornada no fuso da Empresa e respeita o fim exclusivo de um Plantão noturno', () => {
     const noturna = [{ dia: 4, inicio: '22:00', fim: '06:00' }];
     expect(

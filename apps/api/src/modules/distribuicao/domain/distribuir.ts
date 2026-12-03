@@ -1,4 +1,4 @@
-import type { Jornada, PerfilAtendente } from '@telos/contracts';
+import type { Conversa, Jornada, PerfilAtendente } from '@telos/contracts';
 import { DateTime } from 'luxon';
 
 type Candidato = Pick<
@@ -49,6 +49,7 @@ export function decidirDistribuicao(
   presencas: Presencas,
   agora: Date,
   fuso: string,
+  exclusoes: Conversa['exclusoesRodizio'] = [],
 ) {
   const local = noFuso(agora, fuso);
   const elegiveis = candidatos.filter(
@@ -57,6 +58,7 @@ export function decidirDistribuicao(
       pessoa.primeiroAcessoEm &&
       pessoa.plantao &&
       pessoa.conversasAbertas < pessoa.capacidade &&
+      !exclusoes.some(({ uid, ate }) => uid === pessoa.uid && ate > agora) &&
       presente(presencas, pessoa.uid, pessoa.revisaoAcesso) &&
       dentroDosPeriodos(pessoa.jornada, local),
   );

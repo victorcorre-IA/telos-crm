@@ -1,0 +1,9 @@
+# Sem Elegível e Devolução ao rodízio pelo outbox
+
+Quando ninguém está Elegível, a Distribuição preserva o horário original da Fila e grava a próxima tentativa no outbox. São cinco novas tentativas em intervalos de 60 segundos, após a tentativa inicial. Ao esgotar as tentativas, o resumo da Conversa sinaliza o alerta ao Gestor na Central e a Conversa permanece na Fila. A visão Ver alertas consulta esses resumos diretamente. Assumir remove o alerta. Cada ciclo na Fila tem seu próprio pedido, e cada tentativa tem um evento com horário e ID próprios.
+
+Quando uma Conversa com mensagem aguardando resposta ganha um Dono da conversa, começa o prazo da Devolução ao rodízio. O padrão é cinco minutos, ajustável na configuração da API em `TELOS_DEVOLUCAO_MINUTOS`. O prazo termina quando a API registra a resposta humana e o respectivo pedido de envio, na mesma transação. Outra mensagem do Contato pode abrir um novo prazo. O resultado do envio continua visível na Central. Um Opt-out inequívoco cancela o prazo.
+
+Ao vencer, a Devolução confere o prazo vigente, o Dono da conversa e a Revisão do atendimento. A transação libera a Capacidade do Atendente e coloca a Conversa na Fila. O novo ciclo de Distribuição segue pelo Rodízio, com a exclusão do Dono anterior por 24 horas. O limite é de duas Devoluções por Conversa. Assumir segue as permissões da Central.
+
+A mesma fila do Cloud Tasks e a mesma recuperação do ADR 0008 entregam os eventos da Distribuição. O resumo da Conversa identifica o pedido vigente da Fila e o prazo vigente. A checagem rejeita a entrega duplicada e a tarefa antiga, inclusive quando a Conversa volta à Fila na mesma Revisão do atendimento. Os registros anteriores continuam legíveis. Uma Conversa já atribuída ao implantar ganha prazo com a próxima mensagem do Contato ou uma nova atribuição. Para uma Conversa que já estava na Fila, a próxima mensagem ou a recuperação de um pedido pendente inicia o ciclo.

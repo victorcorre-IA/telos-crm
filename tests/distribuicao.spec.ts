@@ -80,3 +80,51 @@ test('usa presença por aba, envia leads pelo Rodízio e respeita a Carteira con
     await Promise.all([contextoAna.close(), contextoBruno.close()]);
   }
 });
+
+async function definirPlantao(page: Page, ligado: boolean) {
+  const plantao = page.getByRole('button', { name: 'Plantão', exact: true });
+  await expect(plantao).toBeEnabled();
+  if (await plantao.getAttribute('aria-pressed') !== String(ligado)) await plantao.click();
+  await expect(plantao).toHaveAttribute('aria-pressed', String(ligado));
+}
+
+test('avisa só o Gestor quando acaba a espera e devolve ao Rodízio quando o Dono da conversa não responde', async ({ browser, page }) => {
+  test.setTimeout(70_000);
+  const deslocamento = ((24 - new Date().getUTCHours()) % 24) - 12;
+  const fuso = deslocamento === 0 ? 'Etc/UTC' : 'Etc/GMT' + (deslocamento > 0 ? '-' : '+') + Math.abs(deslocamento);
+  execFileSync('pnpm', ['seed:distribuicao'], { env: { ...process.env, TELOS_DEMO_FUSO: fuso }, timeout: 15_000 });
+
+  const ana = await browser.newPage();
+  const bruno = await browser.newPage();
+  try {
+    await Promise.all([
+      entrar(page, 'gestora.distribuicao@telos.example'),
+      entrar(ana, 'ana.distribuicao@telos.example'),
+      entrar(bruno, 'bruno.distribuicao@telos.example'),
+    ]);
+    await Promise.all([definirPlantao(ana, false), definirPlantao(bruno, false)]);
+    receber('Gostaria de falar com um Atendente.', 'a', 'Joana Lima', String(Date.now()) + '@lid');
+    const semElegivel = page.getByRole('listitem').filter({ hasText: 'Joana Lima' });
+    await expect(semElegivel.getByText('Aguardando humano')).toBeVisible();
+    await expect(semElegivel.getByText('Sem Atendente Elegível')).toBeVisible({ timeout: 16_000 });
+    await page.getByRole('button', { name: 'Ver alertas', exact: true }).click();
+    await expect(semElegivel).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Ver todas as Conversas' }).click();
+    const naFila = ana.getByRole('listitem').filter({ hasText: 'Joana Lima' });
+    await expect(naFila).toBeVisible();
+    await expect(naFila.getByText('Sem Atendente Elegível')).toHaveCount(0);
+
+    await definirPlantao(ana, true);
+    receber('Preciso de ajuda com o meu pedido.', 'a', 'Luís Teixeira', String(Date.now()) + '@lid');
+    const devolvida = page.getByRole('listitem').filter({ hasText: 'Luís Teixeira' });
+    await expect(devolvida.getByText('Ana Souza')).toBeVisible({ timeout: 10_000 });
+    await bruno.getByRole('button', { name: 'Minhas Conversas', exact: true }).click();
+    await definirPlantao(bruno, true);
+    await expect(devolvida.getByText('Bruno Lima')).toBeVisible({ timeout: 22_000 });
+    await expect(devolvida.getByText('Devolução ao rodízio · 1 de 2')).toBeVisible();
+    await expect(bruno.getByRole('listitem').filter({ hasText: 'Luís Teixeira' })).toBeVisible();
+  } finally {
+    await Promise.all([ana.close(), bruno.close()]);
+  }
+});

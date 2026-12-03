@@ -11,6 +11,7 @@ import { FIRESTORE } from '../../../infra/firebase.module.js';
 import { OutboxRepository } from '../../eventos/index.js';
 import { hashIds } from '../domain/ids.js';
 import { receberMensagem } from '../domain/receber-mensagem.js';
+import { PrazoDevolucao } from './prazo-devolucao.js';
 
 type Recebimento = {
   empresaId: string;
@@ -31,6 +32,7 @@ export class ConversasRepository {
   constructor(
     @Inject(FIRESTORE) private readonly firestore: Firestore,
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
+    @Inject(PrazoDevolucao) private readonly prazoDevolucao: PrazoDevolucao,
   ) {}
 
   async registrarRecebimento(recebimento: Recebimento) {
@@ -75,7 +77,32 @@ export class ConversasRepository {
           const solicitarDistribuicao =
             atendimento.estado === 'aguardandoHumano' &&
             atendimento.donoId === null &&
-            atual?.distribuicaoSolicitadaNaRevisao !== atendimento.revisao;
+            (atual?.distribuicaoSolicitadaNaRevisao !== atendimento.revisao ||
+              atual.distribuicaoPedidoId === undefined);
+          const optOut = contato.optOut || contatoNovo.optOut;
+          const prazo =
+            !optOut &&
+            atendimento.estado === 'comAtendente' &&
+            atendimento.donoId &&
+            !atual?.devolucaoPendenteId
+              ? this.prazoDevolucao.registrar(
+                  transaction,
+                  {
+                    eventId,
+                    traceId,
+                    empresaId,
+                    conversaId,
+                    contatoId,
+                    donoId: atendimento.donoId,
+                    revisao: atendimento.revisao,
+                    ocorridoEm: mensagem.recebidaEm,
+                  },
+                  {
+                    aguardandoDesde: atendimento.aguardandoDesde,
+                    devolucoes: atual?.devolucoes,
+                  },
+                )
+              : null;
           if (!contatoDoc.exists) transaction.create(contatoRef, contato);
           else if (contatoNovo.optOut && !contato.optOut)
             transaction.update(contatoRef, { optOut: true });
@@ -107,9 +134,14 @@ export class ConversasRepository {
               ...(atendimento.donoId === null && {
                 donoNome: null,
                 criterioDistribuicao: null,
+                devolucaoPendenteId: null,
               }),
+              ...(optOut && { devolucaoPendenteId: null }),
+              ...(prazo && { devolucaoPendenteId: prazo.eventId }),
               ...(solicitarDistribuicao && {
                 distribuicaoSolicitadaNaRevisao: atendimento.revisao,
+                distribuicaoPedidoId: eventId,
+                semElegivelEm: null,
               }),
               contatoId,
               contatoNome: contato.nome,
@@ -137,6 +169,7 @@ export class ConversasRepository {
             }),
           };
           this.outbox.registrarMensagemRecebida(transaction, evento);
+          if (prazo) return prazo;
           if (evento.distribuicaoPendenteEm) {
             return {
               ...evento,

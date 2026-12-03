@@ -104,6 +104,14 @@ export const conversaSchema = atendimentoNaConversaSchema.extend({
   donoNome: z.string().nullable().optional(),
   criterioDistribuicao: criterioDistribuicaoSchema.nullable().optional(),
   distribuicaoSolicitadaNaRevisao: z.number().int().nonnegative().optional(),
+  distribuicaoPedidoId: documentoIdSchema.nullable().optional(),
+  semElegivelEm: dataSchema.nullable().optional(),
+  devolucaoPendenteId: documentoIdSchema.nullable().optional(),
+  devolucoes: z.number().int().min(0).max(2).optional(),
+  exclusoesRodizio: z
+    .array(z.object({ uid: documentoIdSchema, ate: dataSchema }))
+    .max(2)
+    .optional(),
   linhaId: documentoIdSchema,
   contatoId: documentoIdSchema,
   contatoNome: z.string().nullable(),
@@ -330,7 +338,11 @@ export type MensagemPainel = z.infer<typeof mensagemPainelSchema>;
 export type EnvioEvento = z.infer<typeof envioEventoSchema>;
 
 export const eventoAtendimentoSchema = z.object({
-  tipo: z.enum(["conversation.assigned", "contact.opted_out"]),
+  tipo: z.enum([
+    "conversation.assigned",
+    "contact.opted_out",
+    "distribution.no_eligible",
+  ]),
   eventId: documentoIdSchema,
   traceId: z.uuid(),
   empresaId: documentoIdSchema,
@@ -343,9 +355,37 @@ export const eventoAtendimentoSchema = z.object({
 
 export type EventoAtendimento = z.infer<typeof eventoAtendimentoSchema>;
 
-export const pedidoDistribuicaoSchema = mensagemRecebidaEventoSchema.extend({
-  distribuicaoPendenteEm: dataSchema,
+const pedidoBaseSchema = eventoAtendimentoSchema
+  .omit({ tipo: true, donoId: true })
+  .extend({
+    revisao: z.number().int().nonnegative(),
+    distribuicaoPendenteEm: dataSchema,
+    tentativa: z.number().int().min(0).max(5).default(0),
+    somenteRodizio: z.boolean().default(false),
+    pedidoId: documentoIdSchema.optional(),
+  });
+
+export const novaTentativaDistribuicaoSchema = pedidoBaseSchema.extend({
+  tipo: z.literal("distribution.retry.requested"),
 });
+
+export const pedidoDistribuicaoSchema = z.discriminatedUnion("tipo", [
+  mensagemRecebidaEventoSchema.extend(pedidoBaseSchema.shape),
+  novaTentativaDistribuicaoSchema,
+  pedidoBaseSchema.extend({ tipo: z.literal("conversation.returned") }),
+]);
+
+const pedidoDevolucaoSchema = pedidoBaseSchema
+  .omit({ tentativa: true, somenteRodizio: true })
+  .extend({
+    tipo: z.literal("distribution.return.requested"),
+    donoId: documentoIdSchema,
+  });
+
+export const tarefaDistribuicaoSchema = z.discriminatedUnion("tipo", [
+  pedidoDistribuicaoSchema,
+  pedidoDevolucaoSchema,
+]);
 
 export const resultadoDistribuicaoSchema = z.discriminatedUnion("resultado", [
   z.object({
@@ -353,7 +393,7 @@ export const resultadoDistribuicaoSchema = z.discriminatedUnion("resultado", [
     uid: documentoIdSchema,
     criterio: criterioDistribuicaoSchema,
   }),
-  z.object({ resultado: z.enum(["fila", "ignorada"]) }),
+  z.object({ resultado: z.enum(["fila", "ignorada", "devolvida"]) }),
 ]);
 
 export const alterarCarteiraSchema = z.strictObject({
@@ -391,4 +431,6 @@ export const conexaoPresencaSchema = z.object({
 export type ConfigurarAtendente = z.infer<typeof configurarAtendenteSchema>;
 export type Jornada = z.infer<typeof jornadaSchema>;
 export type PedidoDistribuicao = z.infer<typeof pedidoDistribuicaoSchema>;
+export type PedidoDevolucao = z.infer<typeof pedidoDevolucaoSchema>;
+export type TarefaDistribuicao = z.infer<typeof tarefaDistribuicaoSchema>;
 export type ResultadoDistribuicao = z.infer<typeof resultadoDistribuicaoSchema>;

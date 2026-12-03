@@ -2,7 +2,7 @@
 
 import { conversaSchema, type Conversa, type PapelAtendente } from '@telos/contracts';
 import { onIdTokenChanged, signOut, type User } from 'firebase/auth';
-import { collection, limit, onSnapshot, orderBy, query, where, type Unsubscribe } from 'firebase/firestore';
+import { Timestamp, collection, limit, onSnapshot, orderBy, query, where, type Unsubscribe } from 'firebase/firestore';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -23,15 +23,17 @@ export function ListaConversas() {
   const router = useRouter();
   const [lista, setLista] = useState<Lista>({ tipo: 'carregando' });
   const [identidade, setIdentidade] = useState<{ usuario: User; papel: PapelAtendente; empresaId: string; revisaoAcesso: number } | null>(null);
-  const [aba, setAba] = useState<'fila' | 'minhas'>('fila');
+  const [aba, setAba] = useState<'fila' | 'minhas' | 'alertas'>('fila');
   const [selecionada, setSelecionada] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [quantidade, setQuantidade] = useState(100);
   const [erroAoSair, setErroAoSair] = useState(false);
+  const [temAlerta, setTemAlerta] = useState(false);
 
   useEffect(() => {
     let cancelarSessao: AbortController | undefined;
     let pararConversas: Unsubscribe | undefined;
+    let pararAlertas: Unsubscribe | undefined;
     let pararAuth: Unsubscribe | undefined;
     let ativo = true;
     const falhar = () => { if (ativo) setLista({ tipo: 'erro' }); };
@@ -41,9 +43,11 @@ export function ListaConversas() {
       pararAuth = onIdTokenChanged(auth, (usuario) => {
         cancelarSessao?.abort();
         pararConversas?.();
+        pararAlertas?.();
         setLista({ tipo: 'carregando' });
         if (!usuario) {
           setIdentidade(null);
+          setTemAlerta(false);
           router.replace('/login');
           return;
         }
@@ -60,9 +64,16 @@ export function ListaConversas() {
             revisaoAcesso: sessao.revisaoAcesso ?? 0,
           });
           const conversas = collection(firestore, 'empresas', sessao.empresaId, 'conversas');
+          const alertas = query(conversas, where('semElegivelEm', '>', Timestamp.fromMillis(0)), orderBy('semElegivelEm'));
+          if (sessao.papel === 'gestor') {
+            pararAlertas = onSnapshot(query(alertas, limit(1)), { includeMetadataChanges: true }, (snapshot) => {
+              if (!consulta.signal.aborted && !snapshot.metadata.fromCache) setTemAlerta(!snapshot.empty);
+            }, () => { if (!consulta.signal.aborted) setTemAlerta(false); });
+          }
           const escopo = sessao.papel === 'gestor'
-            ? query(conversas, orderBy('ultimaMensagem.enviadaEm', 'desc'), limit(quantidade))
-            : aba === 'fila'
+            ? aba === 'alertas' ? query(alertas, limit(quantidade))
+              : query(conversas, orderBy('ultimaMensagem.enviadaEm', 'desc'), limit(quantidade))
+            : aba !== 'minhas'
               ? query(conversas, where('donoId', '==', null), where('estado', '==', 'aguardandoHumano'), orderBy('aguardandoDesde'), limit(quantidade))
               : query(conversas, where('donoId', '==', usuario.uid), orderBy('ultimaMensagem.enviadaEm', 'desc'), limit(quantidade));
           pararConversas = onSnapshot(escopo, { includeMetadataChanges: true }, (snapshot) => {
@@ -82,6 +93,7 @@ export function ListaConversas() {
       ativo = false;
       cancelarSessao?.abort();
       pararConversas?.();
+      pararAlertas?.();
       pararAuth?.();
     };
   }, [aba, quantidade, router, tentativa]);
@@ -96,6 +108,7 @@ export function ListaConversas() {
   }
 
   const conversaAberta = lista.tipo === 'pronta' ? lista.itens.find(({ id }) => id === selecionada) : undefined;
+  const mostrarAlertas = identidade?.papel === 'gestor';
 
   return (
     <div className="central-atendimento">
@@ -109,6 +122,13 @@ export function ListaConversas() {
           </div>
         </header>
         {identidade && <Disponibilidade usuario={identidade.usuario} empresaId={identidade.empresaId} revisaoAcesso={identidade.revisaoAcesso} />}
+        {mostrarAlertas && (temAlerta || aba === 'alertas') && <div className="aviso-distribuicao">
+          {temAlerta && <span role="status">Há Conversas na Fila após cinco novas tentativas de Distribuição.</span>}
+          <button type="button" className="botao-secundario" onClick={() => {
+            setSelecionada(null);
+            setAba(aba === 'alertas' ? 'fila' : 'alertas');
+          }}>{aba === 'alertas' ? 'Ver todas as Conversas' : 'Ver alertas'}</button>
+        </div>}
         {identidade?.papel === 'atendente' && (
           <div className="abas-conversas" aria-label="Visões de Conversas">
             <button type="button" aria-pressed={aba === 'fila'} onClick={() => { setSelecionada(null); setAba('fila'); }}>Fila</button>
@@ -126,7 +146,9 @@ export function ListaConversas() {
             }}>Tentar de novo</button>
           </div>
         )}
-        {lista.tipo === 'pronta' && lista.itens.length === 0 && <p className="estado-lista" role="status">Nenhuma Conversa recebida.</p>}
+        {lista.tipo === 'pronta' && lista.itens.length === 0 && <p className="estado-lista" role="status">
+          {aba === 'alertas' && mostrarAlertas ? 'Nenhum alerta ativo.' : 'Nenhuma Conversa recebida.'}
+        </p>}
         {lista.tipo === 'pronta' && lista.itens.length > 0 && (
           <ul className="lista-conversas">
             {lista.itens.map(({ id, conversa }) => (
@@ -140,6 +162,9 @@ export function ListaConversas() {
                     <span className="estado-conversa">{estados[conversa.estado]}</span>
                     {conversa.donoNome && <span>{conversa.donoNome}</span>}
                     {conversa.criterioDistribuicao && <span>{conversa.criterioDistribuicao === 'carteira' ? 'Carteira' : 'Rodízio'}</span>}
+                    {mostrarAlertas && conversa.semElegivelEm && conversa.estado === 'aguardandoHumano' &&
+                      <span className="alerta-distribuicao">Sem Atendente Elegível</span>}
+                    {!!conversa.devolucoes && <span>Devolução ao rodízio · {conversa.devolucoes} de 2</span>}
                     {conversa.naoLidas > 0 && <span>{conversa.naoLidas} {conversa.naoLidas === 1 ? 'não lida' : 'não lidas'}</span>}
                   </span>
                 </button>

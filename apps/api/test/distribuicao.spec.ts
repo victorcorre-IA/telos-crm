@@ -151,6 +151,7 @@ async function cenario() {
         .toString()
         .slice(0, 15),
     ) + '@lid',
+    texto?: string,
   ) {
     const { linhaId, token } = linhas[numero];
     const mensagemId = 'entrada-' + randomUUID();
@@ -162,6 +163,7 @@ async function cenario() {
         id: mensagemId,
         from: contatoChat,
         timestamp: Date.now() / 1000,
+        ...(texto !== undefined && { body: texto }),
       },
     });
     const resposta = await fetch(base + '/webhooks/waha/' + token, {
@@ -376,4 +378,235 @@ it('o cliente registra somente a própria presença na Empresa do token', async 
   };
   expect((await encerrar(bruno.uid)).ok).toBe(false);
   expect((await encerrar(ana.uid)).ok).toBe(true);
+}, 25_000);
+
+async function tarefasDaConversa(conversaId: string) {
+  const eventos = await db
+    .collection('outbox')
+    .where('conversaId', '==', conversaId)
+    .get();
+  return eventos.docs.flatMap((doc) => {
+    const dados = doc.data();
+    if (!dados.distribuicaoPendenteEm) return [];
+    const hora = z
+      .object({ seconds: z.number().int(), nanoseconds: z.number().int() })
+      .parse(dados.distribuicaoPendenteEm);
+    return [
+      {
+        id: doc.id,
+        em: new Date(hora.seconds * 1_000 + hora.nanoseconds / 1_000_000),
+      },
+    ];
+  });
+}
+
+async function proximaTarefa(conversaId: string) {
+  const tarefas = await tarefasDaConversa(conversaId);
+  expect(tarefas).toHaveLength(1);
+  return tarefas[0];
+}
+
+it('repete a Distribuição cinco vezes no prazo, avisa o Gestor uma vez e mantém a Conversa na Fila', async () => {
+  const { ana, receber } = await cenario();
+  const worker = app.get(ProcessarDistribuicao);
+  const { conversa, eventId } = await receber(0);
+  const primeiro = await conversa.get();
+  expect(await worker.executar(eventId, agora)).toEqual({ resultado: 'fila' });
+  for (let numero = 1; numero <= 5; numero++) {
+    const tarefa = await proximaTarefa(conversa.id);
+    const venceEm = new Date(agora.getTime() + numero * 60_000);
+    expect(tarefa.em).toEqual(venceEm);
+    expect(
+      await worker.executar(tarefa.id, new Date(venceEm.getTime() - 1)),
+    ).toEqual({ resultado: 'ignorada' });
+    expect((await conversa.get()).get('semElegivelEm')).toBeFalsy();
+    expect(await worker.executar(tarefa.id, venceEm)).toEqual({
+      resultado: 'fila',
+    });
+    expect(await worker.executar(tarefa.id, venceEm)).toEqual({
+      resultado: 'ignorada',
+    });
+  }
+  const naFila = await conversa.get();
+  expect(naFila.get('semElegivelEm')).toBeTruthy();
+  expect(naFila.get('aguardandoDesde')).toEqual(
+    primeiro.get('aguardandoDesde'),
+  );
+  expect(naFila.get('donoId')).toBeNull();
+  expect(await tarefasDaConversa(conversa.id)).toHaveLength(0);
+
+  expect((await assumir(ana.token, conversa.id)).status).toBe(204);
+  expect((await conversa.get()).get('semElegivelEm')).toBeNull();
+}, 30_000);
+
+function assumir(
+  token: string,
+  conversaId: string,
+  donoId: string | null = null,
+) {
+  return fetch(base + '/conversas/' + conversaId + '/assumir', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ donoId, revisao: 0 }),
+    signal: AbortSignal.timeout(8_000),
+  });
+}
+
+it('retoma a primeira tentativa de Distribuição quando um Atendente entra em Plantão durante a espera', async () => {
+  const { ana, receber, habilitar } = await cenario();
+  const worker = app.get(ProcessarDistribuicao);
+  const { conversa, eventId } = await receber(0);
+  expect(await worker.executar(eventId, agora)).toEqual({ resultado: 'fila' });
+  const nova = await proximaTarefa(conversa.id);
+  await habilitar(ana);
+  expect(await worker.executar(nova.id, nova.em)).toMatchObject({
+    resultado: 'atribuida',
+    uid: ana.uid,
+  });
+  expect((await conversa.get()).get('semElegivelEm')).toBeNull();
+}, 25_000);
+
+it('devolve duas vezes por falta de resposta, exclui os antigos Donos da conversa e libera a Capacidade', async () => {
+  const { gestor, ana, bruno, receber, habilitar } = await cenario();
+  const worker = app.get(ProcessarDistribuicao);
+  await habilitar(ana, 1);
+  await habilitar(bruno, 1);
+  const { conversa, contatoId, eventId } = await receber(0);
+  expect(
+    (
+      await api(gestor.token, '/contatos/' + contatoId + '/carteira', {
+        donoCarteiraId: ana.uid,
+      })
+    ).status,
+  ).toBe(204);
+  expect(await worker.executar(eventId, agora)).toEqual({
+    resultado: 'atribuida',
+    uid: ana.uid,
+    criterio: 'carteira',
+  });
+  const primeira = await proximaTarefa(conversa.id);
+  expect(primeira.em).toEqual(new Date(agora.getTime() + 5 * 60_000));
+  expect(await worker.executar(primeira.id, agora)).toEqual({
+    resultado: 'ignorada',
+  });
+  expect(await worker.executar(primeira.id, primeira.em)).toEqual({
+    resultado: 'devolvida',
+  });
+  expect(await worker.executar(primeira.id, primeira.em)).toEqual({
+    resultado: 'ignorada',
+  });
+  expect((await conversa.get()).data()).toMatchObject({
+    devolucoes: 1,
+    donoId: null,
+    estado: 'aguardandoHumano',
+  });
+  expect((await ana.documento.get()).get('conversasAbertas')).toBe(0);
+
+  const rodizio = await proximaTarefa(conversa.id);
+  expect(await worker.executar(rodizio.id, rodizio.em)).toEqual({
+    resultado: 'atribuida',
+    uid: bruno.uid,
+    criterio: 'rodizio',
+  });
+  await habilitar(gestor, 1);
+  const segunda = await proximaTarefa(conversa.id);
+  expect(await worker.executar(segunda.id, segunda.em)).toEqual({
+    resultado: 'devolvida',
+  });
+  expect((await bruno.documento.get()).get('conversasAbertas')).toBe(0);
+  const ultimo = await proximaTarefa(conversa.id);
+  expect(await worker.executar(ultimo.id, ultimo.em)).toEqual({
+    resultado: 'atribuida',
+    uid: gestor.uid,
+    criterio: 'rodizio',
+  });
+  expect((await conversa.get()).data()).toMatchObject({
+    devolucoes: 2,
+    donoId: gestor.uid,
+  });
+  expect(await tarefasDaConversa(conversa.id)).toHaveLength(0);
+}, 30_000);
+
+it('uma resposta registrada cancela o prazo e a próxima mensagem do Contato inicia outro', async () => {
+  const { ana, receber } = await cenario();
+  const worker = app.get(ProcessarDistribuicao);
+  const { conversa, contatoChat } = await receber(0);
+  const inicial = await proximaTarefa(conversa.id);
+  expect((await assumir(ana.token, conversa.id)).status).toBe(204);
+  expect(await worker.executar(inicial.id, agora)).toEqual({
+    resultado: 'ignorada',
+  });
+  const prazo = await proximaTarefa(conversa.id);
+  const resposta = await fetch(
+    base + '/conversas/' + conversa.id + '/responder',
+    {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + ana.token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        operacaoId: randomUUID(),
+        revisao: 0,
+        texto: 'Vou verificar seu pedido.',
+      }),
+      signal: AbortSignal.timeout(8_000),
+    },
+  );
+  expect(resposta.status).toBe(202);
+  expect(await worker.executar(prazo.id, prazo.em)).toEqual({
+    resultado: 'ignorada',
+  });
+  expect((await conversa.get()).get('donoId')).toBe(ana.uid);
+
+  await receber(0, contatoChat);
+  const novo = await proximaTarefa(conversa.id);
+  expect(await worker.executar(novo.id, novo.em)).toEqual({
+    resultado: 'devolvida',
+  });
+}, 30_000);
+
+it('uma tarefa atrasada da entrada original não substitui o Rodízio iniciado pela Devolução', async () => {
+  const { ana, bruno, receber, habilitar } = await cenario();
+  const worker = app.get(ProcessarDistribuicao);
+  await habilitar(ana);
+  await habilitar(bruno);
+  const { conversa, eventId } = await receber(0);
+  expect((await assumir(ana.token, conversa.id)).status).toBe(204);
+  const prazo = (await tarefasDaConversa(conversa.id)).find(
+    ({ id }) => id !== eventId,
+  );
+  expect(prazo).toBeDefined();
+  expect(await worker.executar(prazo!.id, prazo!.em)).toEqual({
+    resultado: 'devolvida',
+  });
+  expect(await worker.executar(eventId, agora)).toEqual({
+    resultado: 'ignorada',
+  });
+  const rodizio = await proximaTarefa(conversa.id);
+  expect(await worker.executar(rodizio.id, agora)).toEqual({
+    resultado: 'atribuida',
+    uid: bruno.uid,
+    criterio: 'rodizio',
+  });
+}, 25_000);
+
+it('o Opt-out cancela a Devolução de uma Conversa que estava aguardando resposta', async () => {
+  const { ana, receber } = await cenario();
+  const worker = app.get(ProcessarDistribuicao);
+  const { conversa, contatoChat, eventId } = await receber(0);
+  expect((await assumir(ana.token, conversa.id)).status).toBe(204);
+  expect(await worker.executar(eventId, agora)).toEqual({
+    resultado: 'ignorada',
+  });
+  const prazo = await proximaTarefa(conversa.id);
+  await receber(0, contatoChat, 'Não quero mais receber mensagens.');
+  expect(await worker.executar(prazo.id, prazo.em)).toEqual({
+    resultado: 'ignorada',
+  });
+  expect((await conversa.get()).get('donoId')).toBe(ana.uid);
+  expect(await tarefasDaConversa(conversa.id)).toHaveLength(0);
 }, 25_000);

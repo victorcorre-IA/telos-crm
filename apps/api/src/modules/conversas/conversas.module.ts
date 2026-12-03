@@ -12,6 +12,7 @@ import { AtendimentoHumanoRepository } from './infra/atendimento-humano.reposito
 import { ConversasDistribuicaoRepository } from './infra/conversas-distribuicao.repository.js';
 import { ConversasRepository } from './infra/conversas.repository.js';
 import { EnviosRepository } from './infra/envios.repository.js';
+import { PrazoDevolucao } from './infra/prazo-devolucao.js';
 
 @Module({
   imports: [AcessoModule, EventosModule, LinhasModule, PerfisModule],
@@ -24,7 +25,12 @@ import { EnviosRepository } from './infra/envios.repository.js';
     EnviosRepository,
     ProcessarEnvio,
     DespacharEnvios,
+    PrazoDevolucao,
   ],
-  exports: [RegistrarMensagemRecebida, ConversasDistribuicaoRepository],
+  exports: [
+    RegistrarMensagemRecebida,
+    ConversasDistribuicaoRepository,
+    PrazoDevolucao,
+  ],
 })
 export class ConversasModule {}

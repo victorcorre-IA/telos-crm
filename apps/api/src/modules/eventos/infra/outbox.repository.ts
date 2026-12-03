@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   envioEventoSchema,
-  pedidoDistribuicaoSchema,
+  tarefaDistribuicaoSchema,
   type ResultadoDistribuicao,
-  type PedidoDistribuicao,
+  type TarefaDistribuicao,
   type EnvioEvento,
   type EventoAtendimento,
   type MensagemRecebidaEvento,
@@ -25,7 +25,11 @@ export class OutboxRepository {
 
   registrar(
     transaction: Transaction,
-    evento: MensagemRecebidaEvento | EventoAtendimento | EnvioEvento,
+    evento:
+      | MensagemRecebidaEvento
+      | EventoAtendimento
+      | EnvioEvento
+      | TarefaDistribuicao,
   ) {
     transaction.create(this.ref(evento.eventId), evento);
   }
@@ -70,7 +74,7 @@ export class OutboxRepository {
     const ref = this.ref(eventId);
     const doc = await (transaction ? transaction.get(ref) : ref.get());
     if (!doc.exists || !doc.get('distribuicaoPendenteEm')) return null;
-    return pedidoDistribuicaoSchema.parse(doc.data());
+    return tarefaDistribuicaoSchema.parse(doc.data());
   }
 
   async buscarDistribuicoesDisponiveis(agora: Date) {
@@ -80,12 +84,12 @@ export class OutboxRepository {
       .orderBy('distribuicaoPendenteEm')
       .limit(30)
       .get();
-    return fila.docs.map((doc) => pedidoDistribuicaoSchema.parse(doc.data()));
+    return fila.docs.map((doc) => tarefaDistribuicaoSchema.parse(doc.data()));
   }
 
   concluirDistribuicao(
     transaction: Transaction,
-    evento: PedidoDistribuicao,
+    evento: TarefaDistribuicao,
     resultado: ResultadoDistribuicao,
     consumidoEm: Date,
   ) {

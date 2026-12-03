@@ -31,6 +31,7 @@ import {
   OptOutAtivo,
 } from '../domain/erros.js';
 import { hashIds } from '../domain/ids.js';
+import { PrazoDevolucao } from './prazo-devolucao.js';
 
 @Injectable()
 export class AtendimentoHumanoRepository {
@@ -38,6 +39,7 @@ export class AtendimentoHumanoRepository {
     @Inject(FIRESTORE) private readonly firestore: Firestore,
     @Inject(PerfisRepository) private readonly perfis: PerfisRepository,
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
+    @Inject(PrazoDevolucao) private readonly prazoDevolucao: PrazoDevolucao,
   ) {}
 
   private conversa(empresaId: string, conversaId: string) {
@@ -54,13 +56,16 @@ export class AtendimentoHumanoRepository {
     const ref = this.conversa(empresaId, conversaId);
     const eventId = randomUUID();
     const traceId = randomUUID();
-    await this.firestore.runTransaction(
+    return this.firestore.runTransaction(
       async (transaction) => {
         const conversa = lerConversa(await transaction.get(ref));
         const decisao = decidirAssumir(conversa, ator, esperado);
         if (decisao === 'jaAssumiu') return;
         if (decisao === 'conflito') throw new ConversaEmConflito();
         if (decisao === 'proibido') throw new ConversaSemPermissao();
+        const contato = await transaction.get(
+          ref.parent.parent!.collection('contatos').doc(conversa.contatoId),
+        );
         const donoNome = await this.perfis.registrarAssuncao(
           transaction,
           empresaId,
@@ -70,14 +75,8 @@ export class AtendimentoHumanoRepository {
           ator.revisaoAcesso,
           agora,
         );
-        transaction.update(ref, {
-          donoId: ator.uid,
-          donoNome,
-          criterioDistribuicao: null,
-          estado: 'comAtendente',
-        });
-        this.outbox.registrar(transaction, {
-          tipo: 'conversation.assigned',
+        const atribuicao = {
+          tipo: 'conversation.assigned' as const,
           eventId,
           traceId,
           empresaId,
@@ -86,7 +85,22 @@ export class AtendimentoHumanoRepository {
           contatoId: conversa.contatoId,
           revisao: conversa.revisao,
           ocorridoEm: agora,
+        };
+        const prazo =
+          contato.exists && !contatoSchema.parse(contato.data()).optOut
+            ? this.prazoDevolucao.registrar(transaction, atribuicao, conversa)
+            : null;
+        transaction.update(ref, {
+          donoId: ator.uid,
+          donoNome,
+          criterioDistribuicao: null,
+          semElegivelEm: null,
+          estado: 'comAtendente',
+          distribuicaoPedidoId: null,
+          devolucaoPendenteId: prazo?.eventId ?? null,
         });
+        this.outbox.registrar(transaction, atribuicao);
+        return prazo;
       },
       { maxAttempts: 5 },
     );
@@ -204,6 +218,8 @@ export class AtendimentoHumanoRepository {
             uid: ator.uid,
           }),
         );
+        if (conversa.devolucaoPendenteId)
+          transaction.update(ref, { devolucaoPendenteId: null });
         this.outbox.registrar(transaction, evento);
         return { mensagemId, evento };
       },

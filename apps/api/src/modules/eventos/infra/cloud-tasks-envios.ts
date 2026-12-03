@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { CloudTasksClient } from '@google-cloud/tasks';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { EnvioEvento, PedidoDistribuicao } from '@telos/contracts';
+import type { EnvioEvento, TarefaDistribuicao } from '@telos/contracts';
 import { z } from 'zod';
 
 @Injectable()
 export class CloudTasksEnvios {
   private cliente?: CloudTasksClient;
+  private readonly logger = new Logger(CloudTasksEnvios.name);
 
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
@@ -20,13 +21,32 @@ export class CloudTasksEnvios {
     );
   }
 
-  agendarDistribuicao(evento: PedidoDistribuicao, recuperacao?: Date) {
+  agendarDistribuicao(
+    evento: Pick<TarefaDistribuicao, 'eventId' | 'distribuicaoPendenteEm'>,
+    recuperacao?: Date,
+  ) {
     return this.publicar(
       'distribuicao',
       evento.eventId,
       evento.distribuicaoPendenteEm,
       recuperacao,
     );
+  }
+
+  publicarDistribuicao(
+    evento: Pick<
+      TarefaDistribuicao,
+      'eventId' | 'distribuicaoPendenteEm' | 'empresaId' | 'traceId'
+    >,
+  ) {
+    // O Scheduler recupera o outbox após falha entre a transação e esta publicação.
+    return this.agendarDistribuicao(evento).catch(() => {
+      this.logger.warn({
+        evento: 'outbox.distribuicao.agendamento',
+        empresaId: evento.empresaId,
+        traceId: evento.traceId,
+      });
+    });
   }
 
   private async publicar(

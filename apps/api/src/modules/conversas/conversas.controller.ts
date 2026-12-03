@@ -28,6 +28,7 @@ import {
   type RequisicaoAutenticada,
 } from '../acesso/index.js';
 import { ContaSemPermissao } from '../contas/index.js';
+import { CloudTasksEnvios } from '../eventos/index.js';
 import { DespacharEnvios } from './application/despachar-envios.js';
 import {
   ConversaEmConflito,
@@ -46,20 +47,22 @@ export class ConversasController {
     @Inject(AtendimentoHumanoRepository)
     private readonly atendimento: AtendimentoHumanoRepository,
     @Inject(DespacharEnvios) private readonly despachar: DespacharEnvios,
+    @Inject(CloudTasksEnvios) private readonly tasks: CloudTasksEnvios,
   ) {}
 
   @Post(':id/assumir')
   @HttpCode(204)
-  assumir(
+  async assumir(
     @Req() req: RequisicaoAutenticada,
     @Param('id', idPipe) id: string,
     @Body(new ZodValidationPipe(assumirConversaSchema))
     esperado: AssumirConversa,
   ) {
     const { empresaId, ator } = this.sessao(req);
-    return this.executar(
+    const prazo = await this.executar(
       this.atendimento.assumir(empresaId, id, ator, esperado, new Date()),
     );
+    if (prazo) await this.tasks.publicarDistribuicao(prazo);
   }
 
   @Get(':id/mensagens')
