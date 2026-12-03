@@ -61,7 +61,7 @@ export class AtendimentoHumanoRepository {
         if (decisao === 'jaAssumiu') return;
         if (decisao === 'conflito') throw new ConversaEmConflito();
         if (decisao === 'proibido') throw new ConversaSemPermissao();
-        await this.perfis.registrarAssuncao(
+        const donoNome = await this.perfis.registrarAssuncao(
           transaction,
           empresaId,
           ator.uid,
@@ -70,7 +70,12 @@ export class AtendimentoHumanoRepository {
           ator.revisaoAcesso,
           agora,
         );
-        transaction.update(ref, { donoId: ator.uid, estado: 'comAtendente' });
+        transaction.update(ref, {
+          donoId: ator.uid,
+          donoNome,
+          criterioDistribuicao: null,
+          estado: 'comAtendente',
+        });
         this.outbox.registrar(transaction, {
           tipo: 'conversation.assigned',
           eventId,

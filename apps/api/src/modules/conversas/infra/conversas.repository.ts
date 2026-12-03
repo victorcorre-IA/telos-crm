@@ -4,6 +4,7 @@ import {
   conversaSchema,
   type Contato,
   type MensagemRecebida,
+  type MensagemRecebidaEvento,
 } from '@telos/contracts';
 import type { Firestore } from 'firebase-admin/firestore';
 import { FIRESTORE } from '../../../infra/firebase.module.js';
@@ -49,7 +50,7 @@ export class ConversasRepository {
     const conversaRef = empresaRef.collection('conversas').doc(conversaId);
     const mensagemRef = conversaRef.collection('mensagens').doc(mensagemId);
     try {
-      await this.firestore.runTransaction(
+      return await this.firestore.runTransaction(
         async (transaction) => {
           const [mensagemDoc, contatoDoc, conversaDoc] =
             await transaction.getAll(mensagemRef, contatoRef, conversaRef);
@@ -71,6 +72,10 @@ export class ConversasRepository {
             },
           });
 
+          const solicitarDistribuicao =
+            atendimento.estado === 'aguardandoHumano' &&
+            atendimento.donoId === null &&
+            atual?.distribuicaoSolicitadaNaRevisao !== atendimento.revisao;
           if (!contatoDoc.exists) transaction.create(contatoRef, contato);
           else if (contatoNovo.optOut && !contato.optOut)
             transaction.update(contatoRef, { optOut: true });
@@ -99,6 +104,13 @@ export class ConversasRepository {
             conversaRef,
             {
               ...atendimento,
+              ...(atendimento.donoId === null && {
+                donoNome: null,
+                criterioDistribuicao: null,
+              }),
+              ...(solicitarDistribuicao && {
+                distribuicaoSolicitadaNaRevisao: atendimento.revisao,
+              }),
               contatoId,
               contatoNome: contato.nome,
               linhaId,
@@ -109,7 +121,7 @@ export class ConversasRepository {
             ...mensagem,
             atendimentoId: atendimento.atendimentoAtualId,
           });
-          this.outbox.registrarMensagemRecebida(transaction, {
+          const evento: MensagemRecebidaEvento = {
             tipo: 'message.received',
             eventId,
             traceId,
@@ -120,7 +132,17 @@ export class ConversasRepository {
             mensagemId,
             revisao: atendimento.revisao,
             ocorridoEm: mensagem.recebidaEm,
-          });
+            ...(solicitarDistribuicao && {
+              distribuicaoPendenteEm: mensagem.recebidaEm,
+            }),
+          };
+          this.outbox.registrarMensagemRecebida(transaction, evento);
+          if (evento.distribuicaoPendenteEm) {
+            return {
+              ...evento,
+              distribuicaoPendenteEm: evento.distribuicaoPendenteEm,
+            };
+          }
         },
         { maxAttempts: 3 },
       );

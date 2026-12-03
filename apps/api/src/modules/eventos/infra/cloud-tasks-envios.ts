@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { CloudTasksClient } from '@google-cloud/tasks';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { EnvioEvento } from '@telos/contracts';
+import type { EnvioEvento, PedidoDistribuicao } from '@telos/contracts';
 import { z } from 'zod';
 
 @Injectable()
@@ -11,7 +11,30 @@ export class CloudTasksEnvios {
 
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
-  async agendar(evento: EnvioEvento, recuperacao?: Date) {
+  agendar(evento: EnvioEvento, recuperacao?: Date) {
+    return this.publicar(
+      'envios',
+      evento.eventId,
+      evento.disponivelEm,
+      recuperacao,
+    );
+  }
+
+  agendarDistribuicao(evento: PedidoDistribuicao, recuperacao?: Date) {
+    return this.publicar(
+      'distribuicao',
+      evento.eventId,
+      evento.distribuicaoPendenteEm,
+      recuperacao,
+    );
+  }
+
+  private async publicar(
+    destino: 'envios' | 'distribuicao',
+    eventId: string,
+    disponivelEm: Date,
+    recuperacao?: Date,
+  ) {
     const fila = this.config.get<string>('TELOS_CLOUD_TASKS_QUEUE');
     if (!fila) return;
     this.cliente ??= new CloudTasksClient();
@@ -22,8 +45,9 @@ export class CloudTasksEnvios {
     const chave = createHash('sha256')
       .update(
         JSON.stringify([
-          evento.eventId,
-          evento.disponivelEm.getTime(),
+          destino,
+          eventId,
+          disponivelEm.getTime(),
           recuperacao ? Math.floor(recuperacao.getTime() / 60_000) : null,
         ]),
       )
@@ -35,13 +59,13 @@ export class CloudTasksEnvios {
           task: {
             name: fila + '/tasks/' + chave,
             scheduleTime: {
-              seconds: Math.ceil(evento.disponivelEm.getTime() / 1000),
+              seconds: Math.ceil(disponivelEm.getTime() / 1000),
             },
             dispatchDeadline: { seconds: 30 },
             httpRequest: {
               httpMethod: 'POST',
               url: new URL(
-                '/interno/envios/' + evento.eventId,
+                '/interno/' + destino + '/' + eventId,
                 alvo,
               ).toString(),
               oidcToken: { serviceAccountEmail: conta, audience: alvo },

@@ -411,3 +411,76 @@ button:disabled {
   .central-atendimento { grid-template-columns: minmax(0, 1fr); }
   .instrucoes-conversa { min-height: 6rem; }
 }
+
+.disponibilidade {
+  padding: 0 1.25rem .85rem;
+}
+
+.estado-disponibilidade, .rotulo-filtro {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+
+.estado-disponibilidade [aria-pressed="true"] {
+  background: #eaf7f0;
+}
+
+.layout-distribuicao {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.15rem;
+}
+
+.bloco-distribuicao {
+  display: grid;
+  gap: .85rem;
+  padding: 1.1rem 1.25rem;
+}
+
+.bloco-distribuicao h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.formulario-jornada {
+  display: grid;
+  gap: .8rem;
+}
+
+.formulario-jornada legend, .campo-capacidade {
+  font-weight: 650;
+}
+
+.campo-capacidade {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+
+.formulario-jornada input:not([type="checkbox"]) {
+  min-width: 0;
+  border: 1px solid #a9bfb6;
+  border-radius: .45rem;
+  padding: .35rem;
+}
+
+.campo-capacidade input {
+  width: min(6rem, 100%);
+}
+
+.jornada-dia {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(4.5rem, .8fr) minmax(4.5rem, .8fr);
+  align-items: center;
+  gap: .5rem;
+  padding-block: .18rem;
+}
+
+@media (max-width: 55rem) {
+  .layout-distribuicao {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -98,7 +98,12 @@ export const atendimentoNaConversaSchema = z.object({
   aguardandoDesde: dataSchema.nullable(),
 });
 
+export const criterioDistribuicaoSchema = z.enum(["carteira", "rodizio"]);
+
 export const conversaSchema = atendimentoNaConversaSchema.extend({
+  donoNome: z.string().nullable().optional(),
+  criterioDistribuicao: criterioDistribuicaoSchema.nullable().optional(),
+  distribuicaoSolicitadaNaRevisao: z.number().int().nonnegative().optional(),
   linhaId: documentoIdSchema,
   contatoId: documentoIdSchema,
   contatoNome: z.string().nullable(),
@@ -123,6 +128,7 @@ export const mensagemRecebidaEventoSchema = z.object({
   mensagemId: documentoIdSchema,
   revisao: z.number().int().nonnegative(),
   ocorridoEm: dataSchema,
+  distribuicaoPendenteEm: dataSchema.optional(),
 });
 
 export type WahaMensagem = z.infer<typeof wahaMensagemSchema>;
@@ -180,7 +186,36 @@ export const empresaContaSchema = empresaSchema
   .pick({ nome: true })
   .extend({ id: documentoIdSchema });
 
+const horaJornadaSchema = z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/);
+
+export const jornadaSchema = z
+  .array(
+    z
+      .strictObject({
+        dia: z.number().int().min(1).max(7),
+        inicio: horaJornadaSchema,
+        fim: horaJornadaSchema,
+      })
+      .refine(({ inicio, fim }) => inicio !== fim),
+  )
+  .max(7)
+  .refine(
+    (periodos) =>
+      new Set(periodos.map(({ dia }) => dia)).size === periodos.length,
+  );
+
+export const configurarAtendenteSchema = z.strictObject({
+  jornada: jornadaSchema,
+  capacidade: z.number().int().positive(),
+});
+
+export const plantaoSchema = z.strictObject({ plantao: z.boolean() });
+
 export const perfilAtendenteSchema = z.object({
+  capacidade: configurarAtendenteSchema.shape.capacidade.default(5),
+  jornada: jornadaSchema.default([]),
+  plantao: z.boolean().default(false),
+  ultimaAtribuicaoEm: dataSchema.nullable().default(null),
   nome: nomeContaSchema,
   email: emailContaSchema,
   papel: papelAtendenteSchema,
@@ -307,3 +342,53 @@ export const eventoAtendimentoSchema = z.object({
 });
 
 export type EventoAtendimento = z.infer<typeof eventoAtendimentoSchema>;
+
+export const pedidoDistribuicaoSchema = mensagemRecebidaEventoSchema.extend({
+  distribuicaoPendenteEm: dataSchema,
+});
+
+export const resultadoDistribuicaoSchema = z.discriminatedUnion("resultado", [
+  z.object({
+    resultado: z.literal("atribuida"),
+    uid: documentoIdSchema,
+    criterio: criterioDistribuicaoSchema,
+  }),
+  z.object({ resultado: z.enum(["fila", "ignorada"]) }),
+]);
+
+export const alterarCarteiraSchema = z.strictObject({
+  donoCarteiraId: documentoIdSchema.nullable(),
+});
+
+export const contatoCarteiraSchema = contatoSchema
+  .pick({
+    nome: true,
+    telefone: true,
+    donoCarteiraId: true,
+  })
+  .extend({ id: documentoIdSchema });
+
+export const paginaCarteiraSchema = z.object({
+  contatos: contatoCarteiraSchema.array(),
+  proximo: documentoIdSchema.nullable(),
+});
+
+export const atendenteDistribuicaoSchema = perfilAtendenteSchema
+  .pick({
+    nome: true,
+    ativo: true,
+    plantao: true,
+    jornada: true,
+    capacidade: true,
+    conversasAbertas: true,
+  })
+  .extend({ uid: documentoIdSchema, online: z.boolean() });
+
+export const conexaoPresencaSchema = z.object({
+  revisaoAcesso: z.number().int().nonnegative(),
+});
+
+export type ConfigurarAtendente = z.infer<typeof configurarAtendenteSchema>;
+export type Jornada = z.infer<typeof jornadaSchema>;
+export type PedidoDistribuicao = z.infer<typeof pedidoDistribuicaoSchema>;
+export type ResultadoDistribuicao = z.infer<typeof resultadoDistribuicaoSchema>;

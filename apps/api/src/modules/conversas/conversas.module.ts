@@ -9,6 +9,7 @@ import { RegistrarMensagemRecebida } from './application/registrar-mensagem-rece
 import { ConversasController } from './conversas.controller.js';
 import { EnviosController } from './envios.controller.js';
 import { AtendimentoHumanoRepository } from './infra/atendimento-humano.repository.js';
+import { ConversasDistribuicaoRepository } from './infra/conversas-distribuicao.repository.js';
 import { ConversasRepository } from './infra/conversas.repository.js';
 import { EnviosRepository } from './infra/envios.repository.js';
 
@@ -18,11 +19,12 @@ import { EnviosRepository } from './infra/envios.repository.js';
   providers: [
     RegistrarMensagemRecebida,
     ConversasRepository,
+    ConversasDistribuicaoRepository,
     AtendimentoHumanoRepository,
     EnviosRepository,
     ProcessarEnvio,
     DespacharEnvios,
   ],
-  exports: [RegistrarMensagemRecebida],
+  exports: [RegistrarMensagemRecebida, ConversasDistribuicaoRepository],
 })
 export class ConversasModule {}

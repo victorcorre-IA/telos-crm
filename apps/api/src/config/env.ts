@@ -5,6 +5,12 @@ const configSchema = z
     TELOS_API_HOST: z.string().min(1).optional(),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
     FIREBASE_PROJECT_ID: z.string().min(1),
+    FIREBASE_DATABASE_URL: z.url({ protocol: /^https$/ }).optional(),
+    FIREBASE_DATABASE_EMULATOR_HOST: z.string().min(1).optional(),
+    TELOS_DISTRIBUICAO_LOCAL: z
+      .enum(['1', '0'])
+      .optional()
+      .transform((value) => value === '1'),
     FIREBASE_WEB_API_KEY: z.string().min(1).optional(),
     FIRESTORE_EMULATOR_HOST: z.string().min(1).optional(),
     FIREBASE_AUTH_EMULATOR_HOST: z.string().min(1).optional(),
@@ -28,15 +34,17 @@ const configSchema = z
   .refine(
     (env) =>
       !env.FIREBASE_PROJECT_ID.startsWith('demo-') ||
-      (env.FIRESTORE_EMULATOR_HOST && env.FIREBASE_AUTH_EMULATOR_HOST),
+      (env.FIRESTORE_EMULATOR_HOST &&
+        env.FIREBASE_AUTH_EMULATOR_HOST &&
+        env.FIREBASE_DATABASE_EMULATOR_HOST),
     {
       message:
-        'Um projeto de demonstração exige os emuladores de Auth e Firestore.',
+        'Um projeto de demonstração exige os emuladores de Auth, Firestore e Realtime Database.',
     },
   )
   .refine(
     (env) =>
-      !env.TELOS_ENVIO_LOCAL ||
+      !(env.TELOS_ENVIO_LOCAL || env.TELOS_DISTRIBUICAO_LOCAL) ||
       (env.FIREBASE_PROJECT_ID.startsWith('demo-') &&
         !env.TELOS_CLOUD_TASKS_QUEUE),
     {
@@ -50,7 +58,8 @@ const configSchema = z
         env.TELOS_CLOUD_TASKS_QUEUE &&
         env.TELOS_ENVIOS_URL &&
         env.TELOS_ENVIOS_SERVICE_ACCOUNT &&
-        env.WAHA_API_KEY,
+        env.WAHA_API_KEY &&
+        env.FIREBASE_DATABASE_URL,
       ),
     {
       path: ['TELOS_CLOUD_TASKS_QUEUE'],
@@ -79,6 +88,9 @@ export function validateConfig(input: unknown) {
   }
   return {
     ...env,
+    FIREBASE_DATABASE_URL:
+      env.FIREBASE_DATABASE_URL ??
+      `https://${env.FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`,
     FIREBASE_WEB_API_KEY: env.FIREBASE_WEB_API_KEY ?? 'demo-key',
     TELOS_API_HOST:
       env.TELOS_API_HOST ??

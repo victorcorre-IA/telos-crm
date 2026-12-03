@@ -1,10 +1,11 @@
+import type { z } from 'zod';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   empresaSchema,
   membroEquipeTelosSchema,
   perfilAtendenteSchema,
   type PapelAtendente,
-  type PerfilAtendente,
+  type ConfigurarAtendente,
 } from '@telos/contracts';
 import {
   FieldValue,
@@ -63,16 +64,87 @@ export class PerfisRepository {
     )
       throw new ContaSemPermissao();
 
-    transaction.update(ref, {
-      conversasAbertas: perfil.conversasAbertas + 1,
-      ultimaAtribuicaoEm: agora,
-    });
+    this.registrarAtribuicao(
+      transaction,
+      empresaId,
+      uid,
+      perfil.conversasAbertas,
+      agora,
+    );
     if (anterior?.exists) {
       const perfilAnterior = perfilAtendenteSchema.parse(anterior.data());
       transaction.update(anterior.ref, {
         conversasAbertas: Math.max(0, perfilAnterior.conversasAbertas - 1),
       });
     }
+    return perfil.nome;
+  }
+
+  registrarAtribuicao(
+    transaction: Transaction,
+    empresaId: string,
+    uid: string,
+    conversasAbertas: number,
+    agora: Date,
+  ) {
+    transaction.update(this.atendente(empresaId, uid), {
+      conversasAbertas: conversasAbertas + 1,
+      ultimaAtribuicaoEm: agora,
+    });
+  }
+
+  async buscarAtendentesOnline(
+    transaction: Transaction,
+    empresaId: string,
+    uids: Iterable<string>,
+  ) {
+    const referencias = Array.from(uids, (uid) =>
+      this.atendente(empresaId, uid),
+    );
+    if (referencias.length === 0) return [];
+    const documentos = await transaction.getAll(...referencias);
+    return documentos.flatMap((doc) =>
+      doc.exists
+        ? [{ uid: doc.id, ...perfilAtendenteSchema.parse(doc.data()) }]
+        : [],
+    );
+  }
+
+  async configurarDistribuicao(
+    empresaId: string,
+    uid: string,
+    configuracao: ConfigurarAtendente,
+  ) {
+    const ref = this.atendente(empresaId, uid);
+    await this.firestore.runTransaction(async (transaction) => {
+      const doc = await transaction.get(ref);
+      if (!doc.exists) throw new ContaNaoEncontrada();
+      perfilAtendenteSchema.parse(doc.data());
+      transaction.update(ref, configuracao);
+    });
+  }
+
+  async atualizarPlantao(
+    empresaId: string,
+    uid: string,
+    plantao: boolean,
+    papel: PapelAtendente,
+    revisaoAcesso: number,
+  ) {
+    const ref = this.atendente(empresaId, uid);
+    await this.firestore.runTransaction(async (transaction) => {
+      const doc = await transaction.get(ref);
+      if (!doc.exists) throw new ContaNaoEncontrada();
+      const perfil = perfilAtendenteSchema.parse(doc.data());
+      if (
+        !perfil.ativo ||
+        !perfil.primeiroAcessoEm ||
+        perfil.papel !== papel ||
+        perfil.revisaoAcesso !== revisaoAcesso
+      )
+        throw new ContaSemPermissao();
+      transaction.update(ref, { plantao });
+    });
   }
 
   async buscarEquipeTelos(uid: string) {
@@ -126,7 +198,7 @@ export class PerfisRepository {
   async criar(
     empresaId: string,
     uid: string,
-    perfil: PerfilAtendente,
+    perfil: z.input<typeof perfilAtendenteSchema>,
     criadoPor: string,
     nomeEmpresa?: string,
   ) {
@@ -148,14 +220,9 @@ export class PerfisRepository {
             status: 'ativa',
           });
         }
-        transaction.create(atendenteRef, {
-          ...perfil,
-          criadoPor,
-          plantao: false,
-          capacidade: 5,
-          conversasAbertas: 0,
-        });
-        return perfil;
+        const criado = perfilAtendenteSchema.parse(perfil);
+        transaction.create(atendenteRef, { ...criado, criadoPor });
+        return criado;
       },
       { maxAttempts: 3 },
     );

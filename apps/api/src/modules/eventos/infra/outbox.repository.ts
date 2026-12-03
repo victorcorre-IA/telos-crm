@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   envioEventoSchema,
+  pedidoDistribuicaoSchema,
+  type ResultadoDistribuicao,
+  type PedidoDistribuicao,
   type EnvioEvento,
   type EventoAtendimento,
   type MensagemRecebidaEvento,
@@ -61,6 +64,48 @@ export class OutboxRepository {
       .limit(30)
       .get();
     return fila.docs.map((doc) => envioEventoSchema.parse(doc.data()));
+  }
+
+  async buscarPedidoDistribuicao(eventId: string, transaction?: Transaction) {
+    const ref = this.ref(eventId);
+    const doc = await (transaction ? transaction.get(ref) : ref.get());
+    if (!doc.exists || !doc.get('distribuicaoPendenteEm')) return null;
+    return pedidoDistribuicaoSchema.parse(doc.data());
+  }
+
+  async buscarDistribuicoesDisponiveis(agora: Date) {
+    const fila = await this.firestore
+      .collection('outbox')
+      .where('distribuicaoPendenteEm', '<=', agora)
+      .orderBy('distribuicaoPendenteEm')
+      .limit(30)
+      .get();
+    return fila.docs.map((doc) => pedidoDistribuicaoSchema.parse(doc.data()));
+  }
+
+  concluirDistribuicao(
+    transaction: Transaction,
+    evento: PedidoDistribuicao,
+    resultado: ResultadoDistribuicao,
+    consumidoEm: Date,
+  ) {
+    transaction.create(
+      this.firestore
+        .collection('consumos')
+        .doc('distribuicao_' + evento.eventId),
+      {
+        ...resultado,
+        eventId: evento.eventId,
+        traceId: evento.traceId,
+        empresaId: evento.empresaId,
+        conversaId: evento.conversaId,
+        revisao: evento.revisao,
+        consumidoEm,
+      },
+    );
+    transaction.update(this.ref(evento.eventId), {
+      distribuicaoPendenteEm: FieldValue.delete(),
+    });
   }
 
   reagendar(transaction: Transaction, eventId: string, disponivelEm: Date) {

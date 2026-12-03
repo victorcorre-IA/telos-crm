@@ -56,3 +56,22 @@ Para ver o fluxo com o simulador HTTP, execute `pnpm waha:simular` em um termina
 O simulador confirma a chamada HTTP local. Para usar o WAHA pareado, rode `TELOS_WAHA_URL=http://127.0.0.1:3002 pnpm seed` e forneça a chave do WAHA em `WAHA_API_KEY` ao iniciar a API.
 
 A integração de produção recebe `TELOS_CLOUD_TASKS_QUEUE` com o caminho completo da fila, `TELOS_ENVIOS_URL` com a origem HTTPS da API e `TELOS_ENVIOS_SERVICE_ACCOUNT` com a identidade OIDC. O Cloud Scheduler faz `POST /interno/envios/recuperar` com essa identidade e a mesma audiência. [Configuração de HTTP com OIDC no Cloud Tasks](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks)
+
+## Experimentar a Distribuição
+
+Com os emuladores, a API e a Central rodando, execute `pnpm seed:distribuicao`. O Realtime Database local usa a porta 9000. Abra a [Central](http://127.0.0.1:3000/central) em sessões separadas para `ana.distribuicao@telos.example`, `bruno.distribuicao@telos.example` e `gestora.distribuicao@telos.example`. A senha de demonstração é `Telos-demo-123!`.
+
+1. Na Central de Ana e Bruno, confirme **Online** e ligue o **Plantão**. No painel da Gestora, **Distribuição** mostra as Carteiras e permite editar Jornada e Capacidade.
+2. Envie uma mensagem de um Contato novo pela Linha A. A Central da Gestora mostra o Dono da conversa e o critério **Rodízio**.
+
+   ```sh
+   TELOS_DEMO_LINHA=a TELOS_DEMO_CHAT_ID=123456789012345@lid TELOS_DEMO_NOME='Lívia Rocha' pnpm demo:mensagem 'Quero saber sobre a entrega.'
+   ```
+
+3. Em **Distribuição**, escolha um Atendente para a Carteira desse Contato. Receba outra mensagem do mesmo Contato pela Linha B e confira o critério **Carteira** quando o Dono da carteira estiver Elegível.
+
+   ```sh
+   TELOS_DEMO_LINHA=b TELOS_DEMO_CHAT_ID=123456789012345@lid TELOS_DEMO_NOME='Lívia Rocha' pnpm demo:mensagem 'Voltei por outra Linha.'
+   ```
+
+Use um novo ID de Contato para repetir o fluxo desde a Carteira de leads. Sem presença, Plantão, Jornada ativa ou Capacidade, a Conversa permanece na Fila.

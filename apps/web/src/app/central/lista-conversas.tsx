@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { firebaseCliente } from '@/lib/firebase';
 import { consultarSessao, senhaProvisoriaPendente } from '@/lib/sessao';
+import { Disponibilidade, encerrarPresenca } from './disponibilidade';
 import { PainelConversa } from './painel-conversa';
 
 type Item = { id: string; conversa: Conversa };
@@ -21,7 +22,7 @@ const estados: Record<Conversa['estado'], string> = {
 export function ListaConversas() {
   const router = useRouter();
   const [lista, setLista] = useState<Lista>({ tipo: 'carregando' });
-  const [identidade, setIdentidade] = useState<{ usuario: User; papel: PapelAtendente } | null>(null);
+  const [identidade, setIdentidade] = useState<{ usuario: User; papel: PapelAtendente; empresaId: string; revisaoAcesso: number } | null>(null);
   const [aba, setAba] = useState<'fila' | 'minhas'>('fila');
   const [selecionada, setSelecionada] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
@@ -54,7 +55,10 @@ export function ListaConversas() {
             router.replace('/contas');
             return;
           }
-          setIdentidade({ usuario, papel: sessao.papel });
+          setIdentidade({
+            usuario, papel: sessao.papel, empresaId: sessao.empresaId,
+            revisaoAcesso: sessao.revisaoAcesso ?? 0,
+          });
           const conversas = collection(firestore, 'empresas', sessao.empresaId, 'conversas');
           const escopo = sessao.papel === 'gestor'
             ? query(conversas, orderBy('ultimaMensagem.enviadaEm', 'desc'), limit(quantidade))
@@ -85,6 +89,7 @@ export function ListaConversas() {
   async function sair() {
     setErroAoSair(false);
     try {
+      if (identidade) await encerrarPresenca(identidade.empresaId, identidade.usuario.uid);
       await signOut(firebaseCliente().auth);
       router.replace('/login');
     } catch { setErroAoSair(true); }
@@ -98,10 +103,12 @@ export function ListaConversas() {
         <header className="cabecalho-lista">
           <h2>Conversas</h2>
           <div className="acoes-cabecalho">
+            {identidade?.papel === 'gestor' && <Link className="botao-secundario" href="/distribuicao">Distribuição</Link>}
             {identidade?.papel === 'gestor' && <Link className="botao-secundario" href="/contas">Gerenciar Contas</Link>}
             <button className="botao-secundario" onClick={sair} type="button">Sair</button>
           </div>
         </header>
+        {identidade && <Disponibilidade usuario={identidade.usuario} empresaId={identidade.empresaId} revisaoAcesso={identidade.revisaoAcesso} />}
         {identidade?.papel === 'atendente' && (
           <div className="abas-conversas" aria-label="Visões de Conversas">
             <button type="button" aria-pressed={aba === 'fila'} onClick={() => { setSelecionada(null); setAba('fila'); }}>Fila</button>
@@ -131,6 +138,8 @@ export function ListaConversas() {
                   </span>
                   <span className="detalhes-conversa">
                     <span className="estado-conversa">{estados[conversa.estado]}</span>
+                    {conversa.donoNome && <span>{conversa.donoNome}</span>}
+                    {conversa.criterioDistribuicao && <span>{conversa.criterioDistribuicao === 'carteira' ? 'Carteira' : 'Rodízio'}</span>}
                     {conversa.naoLidas > 0 && <span>{conversa.naoLidas} {conversa.naoLidas === 1 ? 'não lida' : 'não lidas'}</span>}
                   </span>
                 </button>

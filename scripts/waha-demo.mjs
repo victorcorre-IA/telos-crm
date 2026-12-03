@@ -22,7 +22,7 @@ const servidor = createServer(async (request, response) => {
       }
     }
     const dados = JSON.parse(corpo);
-    if (dados?.session !== 'telos-local' || typeof dados.chatId !== 'string' ||
+    if (!['telos-local', 'telos-dist-a', 'telos-dist-b'].includes(dados?.session) || typeof dados.chatId !== 'string' ||
       !/^\d+@(lid|c\.us|s\.whatsapp\.net)$/.test(dados.chatId) ||
       typeof dados.text !== 'string' || !dados.text.trim()) {
       response.writeHead(400).end();

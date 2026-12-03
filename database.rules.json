@@ -1,0 +1,22 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "presenca": {
+      "$empresaId": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.empresaId === $empresaId && auth.token.trocarSenha === false && (auth.token.papel === 'atendente' || auth.token.papel === 'gestor')",
+          ".write": "!newData.exists() && auth != null && auth.uid === $uid && auth.token.empresaId === $empresaId && auth.token.trocarSenha === false && (auth.token.papel === 'atendente' || auth.token.papel === 'gestor')",
+          "$conexao": {
+            ".write": "auth != null && auth.uid === $uid && auth.token.empresaId === $empresaId && auth.token.trocarSenha === false && (auth.token.papel === 'atendente' || auth.token.papel === 'gestor')",
+            ".validate": "newData.hasChildren(['revisaoAcesso'])",
+            "revisaoAcesso": {
+              ".validate": "newData.isNumber() && newData.val() === (auth.token.revisaoAcesso == null ? 0 : auth.token.revisaoAcesso)"
+            },
+            "$outro": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

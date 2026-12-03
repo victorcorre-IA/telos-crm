@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Contato, MensagemRecebida, WebhookWaha } from '@telos/contracts';
+import { CloudTasksEnvios } from '../../eventos/index.js';
 import { identificarOptOut } from '../domain/politica-envio.js';
 import { hashIds } from '../domain/ids.js';
 import { ConversasRepository } from '../infra/conversas.repository.js';
@@ -16,9 +17,11 @@ type Entrada = WebhookWaha & {
 
 @Injectable()
 export class RegistrarMensagemRecebida {
+  private readonly logger = new Logger(RegistrarMensagemRecebida.name);
   constructor(
     @Inject(ConversasRepository)
     private readonly conversas: ConversasRepository,
+    @Inject(CloudTasksEnvios) private readonly tasks: CloudTasksEnvios,
   ) {}
 
   async executar(entrada: Entrada) {
@@ -59,7 +62,7 @@ export class RegistrarMensagemRecebida {
       bruta,
     };
 
-    await this.conversas.registrarRecebimento({
+    const pedido = await this.conversas.registrarRecebimento({
       empresaId,
       linhaId,
       contatoId,
@@ -70,5 +73,15 @@ export class RegistrarMensagemRecebida {
       contatoNovo,
       mensagem,
     });
+    if (pedido) {
+      // O outbox cobre uma interrupção entre o commit e a publicação.
+      void this.tasks.agendarDistribuicao(pedido).catch(() => {
+        this.logger.warn({
+          evento: 'outbox.distribuicao.agendamento',
+          empresaId,
+          traceId,
+        });
+      });
+    }
   }
 }

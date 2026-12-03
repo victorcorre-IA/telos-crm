@@ -1,5 +1,6 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { connectDatabaseEmulator, getDatabase } from 'firebase/database';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
 export function firebaseCliente() {
@@ -8,12 +9,15 @@ export function firebaseCliente() {
   const authDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN;
   const authEmulator = process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL;
   const firestoreEmulator = process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST;
-  if (!projectId || !apiKey || (projectId.startsWith('demo-') && (!authEmulator || !firestoreEmulator))) {
+  const databaseEmulator = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_EMULATOR_HOST;
+  const databaseURL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL
+    ?? (projectId?.startsWith('demo-') ? 'https://' + projectId + '-default-rtdb.firebaseio.com' : undefined);
+  if (!projectId || !apiKey || !databaseURL || (projectId.startsWith('demo-') && (!authEmulator || !firestoreEmulator || !databaseEmulator))) {
     throw new Error('Configuração do Firebase indisponível.');
   }
 
   const existente = getApps().find((app) => app.name === 'telos-web');
-  const app = existente ?? initializeApp({ projectId, apiKey, authDomain }, 'telos-web');
+  const app = existente ?? initializeApp({ projectId, apiKey, authDomain, databaseURL }, 'telos-web');
   const auth = getAuth(app);
   const firestore = getFirestore(app);
   if (!existente && authEmulator) connectAuthEmulator(auth, authEmulator, { disableWarnings: true });
@@ -21,5 +25,10 @@ export function firebaseCliente() {
     const url = new URL(`http://${firestoreEmulator}`);
     connectFirestoreEmulator(firestore, url.hostname, Number(url.port));
   }
-  return { auth, firestore };
+  const database = getDatabase(app);
+  if (!existente && databaseEmulator) {
+    const url = new URL(`http://${databaseEmulator}`);
+    connectDatabaseEmulator(database, url.hostname, Number(url.port));
+  }
+  return { auth, firestore, database };
 }

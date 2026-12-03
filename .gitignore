@@ -8,3 +8,4 @@ firebase-debug.log
 firestore-debug.log
 playwright-report/
 test-results/
+database-debug.log
