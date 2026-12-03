@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Contato, MensagemRecebida, WebhookWaha } from '@telos/contracts';
+import { identificarOptOut } from '../domain/politica-envio.js';
 import { hashIds } from '../domain/ids.js';
 import { ConversasRepository } from '../infra/conversas.repository.js';
 
@@ -48,7 +49,7 @@ export class RegistrarMensagemRecebida {
       whatsappIds: [chatId],
       donoCarteiraId: null,
       origemLinhaId: linhaId,
-      optOut: false,
+      optOut: identificarOptOut(texto),
       forcaHumano: false,
     };
     const mensagem: Omit<MensagemRecebida, 'atendimentoId'> = {

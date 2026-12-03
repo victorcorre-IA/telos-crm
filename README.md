@@ -44,3 +44,15 @@ Com o mesmo ambiente local iniciado e `pnpm seed` executado, entre pela [tela de
 3. Abra **Gerenciar Contas** na Central para criar ou desativar um Atendente. A Equipe Telos escolhe a Empresa em **Contas** para administrar seus Atendentes e alterar papéis.
 
 Em um ambiente fora do emulador, a API recebe `FIREBASE_WEB_API_KEY` para confirmar a senha atual pelo Firebase Auth.
+
+## Assumir e responder pela Central
+
+Para ver o fluxo com o simulador HTTP, execute `pnpm waha:simular` em um terminal e `TELOS_WAHA_URL=http://127.0.0.1:3004 pnpm seed` com os emuladores iniciados. Deixe `pnpm dev:api` e `pnpm dev:web` rodando.
+
+1. Entre na [Central](http://127.0.0.1:3000/central) como `atendente@telos.example` com a senha `Telos-demo-123!`.
+2. Execute `pnpm demo:mensagem "Preciso de ajuda com a entrega."`. Abra a Conversa na **Fila**, clique em **Assumir conversa** e envie uma resposta.
+3. Execute `pnpm demo:mensagem "Não quero mais receber mensagens."` com a mesma Conversa aberta. O Opt-out bloqueia o envio.
+
+O simulador confirma a chamada HTTP local. Para usar o WAHA pareado, rode `TELOS_WAHA_URL=http://127.0.0.1:3002 pnpm seed` e forneça a chave do WAHA em `WAHA_API_KEY` ao iniciar a API.
+
+A integração de produção recebe `TELOS_CLOUD_TASKS_QUEUE` com o caminho completo da fila, `TELOS_ENVIOS_URL` com a origem HTTPS da API e `TELOS_ENVIOS_SERVICE_ACCOUNT` com a identidade OIDC. O Cloud Scheduler faz `POST /interno/envios/recuperar` com essa identidade e a mesma audiência. [Configuração de HTTP com OIDC no Cloud Tasks](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks)

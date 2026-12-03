@@ -72,6 +72,19 @@ export class ConversasRepository {
           });
 
           if (!contatoDoc.exists) transaction.create(contatoRef, contato);
+          else if (contatoNovo.optOut && !contato.optOut)
+            transaction.update(contatoRef, { optOut: true });
+          if (contatoNovo.optOut && (!contatoDoc.exists || !contato.optOut)) {
+            this.outbox.registrar(transaction, {
+              tipo: 'contact.opted_out',
+              eventId: hashIds('contact.opted_out', eventId),
+              traceId,
+              empresaId,
+              contatoId,
+              conversaId,
+              ocorridoEm: mensagem.recebidaEm,
+            });
+          }
           if (atendimento.atendimentoAtualId !== atual?.atendimentoAtualId) {
             transaction.create(
               conversaRef

@@ -1,0 +1,31 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "conversas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "donoId", "order": "ASCENDING" },
+        { "fieldPath": "ultimaMensagem.enviadaEm", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "conversas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "donoId", "order": "ASCENDING" },
+        { "fieldPath": "estado", "order": "ASCENDING" },
+        { "fieldPath": "aguardandoDesde", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "outbox",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "linhaChave", "order": "ASCENDING" },
+        { "fieldPath": "concluidoEm", "order": "ASCENDING" },
+        { "fieldPath": "ocorridoEm", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

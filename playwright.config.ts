@@ -6,6 +6,7 @@ export default defineConfig({
   testDir: 'tests',
   use: { baseURL: 'http://127.0.0.1:3000', browserName: 'chromium' },
   webServer: [
+    { command: 'pnpm waha:simular', url: 'http://127.0.0.1:3004/health', timeout: 15_000, reuseExistingServer },
     { command: 'pnpm dev:api', port: 3001, timeout: 120_000, reuseExistingServer },
     { command: 'pnpm dev:web', url: 'http://127.0.0.1:3000', timeout: 120_000, reuseExistingServer },
   ],

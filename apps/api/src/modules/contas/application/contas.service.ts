@@ -130,6 +130,7 @@ export class ContasService {
           ativo: true,
           papel,
           primeiroAcessoEm: null,
+          conversasAbertas: 0,
           revisaoAcesso: 0,
         },
         autor,

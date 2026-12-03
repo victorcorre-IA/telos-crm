@@ -1,10 +1,23 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-const fixture = await readFile(new URL('../apps/api/test/fixtures/waha-noweb-message.json', import.meta.url), 'utf8');
+const fixture = JSON.parse(await readFile(new URL('../apps/api/test/fixtures/waha-noweb-message.json', import.meta.url), 'utf8'));
 const chave = process.env.WAHA_WEBHOOK_HMAC_KEY;
 if (!chave || process.env.FIREBASE_PROJECT_ID !== 'demo-telos') throw new Error('Use o ambiente local.');
-const corpo = fixture.replaceAll('AAAAAAAAAAAAAAAAAAAAAAAA', randomUUID());
+const texto = process.argv[2] ?? fixture.payload.body;
+const chatId = process.env.TELOS_DEMO_CHAT_ID ?? fixture.payload.from;
+if (!/^\d+@(lid|c\.us)$/.test(chatId) || !texto.trim()) throw new Error('Informe um Contato e uma mensagem de demonstração.');
+const id = randomUUID().replaceAll('-', '');
+fixture.id = 'evt_' + id;
+fixture.payload.id = 'false_' + chatId + '_' + id;
+fixture.payload.from = chatId;
+fixture.payload.body = texto;
+fixture.payload.timestamp = Date.now() / 1000;
+fixture.payload._data.key.remoteJid = chatId;
+fixture.payload._data.key.id = id;
+fixture.payload._data.message.conversation = texto;
+
+const corpo = JSON.stringify(fixture);
 const resposta = await fetch('http://127.0.0.1:3001/webhooks/waha/token-publico-da-linha-demo', {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'x-webhook-hmac': createHmac('sha512', chave).update(corpo).digest('hex') },

@@ -53,15 +53,38 @@ try {
       trocarSenha: false,
     });
 
+  const atendenteUid = 'atendente-demo';
+  const atendenteEmail = 'atendente@telos.example';
+  await garantirIdentidade(atendenteUid, atendenteEmail);
+  if (!(await auth.getUser(atendenteUid)).customClaims) {
+    await auth.setCustomUserClaims(atendenteUid, {
+      empresaId,
+      papel: 'atendente',
+      trocarSenha: false,
+    });
+  }
+
   const empresa = firestore.collection('empresas').doc(empresaId);
   const equipeTelos = firestore.collection('equipeTelos').doc(equipeUid);
   const gestor = empresa.collection('atendentes').doc(uid);
+  const atendente = empresa.collection('atendentes').doc(atendenteUid);
   const linha = empresa.collection('linhas').doc(linhaId);
   const webhook = firestore
     .collection('webhooksWaha')
     .doc(createHash('sha256').update(token).digest('hex'));
   await firestore.runTransaction(async (transaction) => {
-    const [perfil, equipe] = await transaction.getAll(gestor, equipeTelos);
+    const [perfil, equipe, operador, empresaAtual, linhaAtual] =
+      await transaction.getAll(gestor, equipeTelos, atendente, empresa, linha);
+    if (!operador.exists) {
+      transaction.create(atendente, {
+        nome: 'Atendente de demonstração',
+        email: atendenteEmail,
+        papel: 'atendente',
+        ativo: true,
+        primeiroAcessoEm: new Date(),
+        conversasAbertas: 0,
+      });
+    }
     if (!equipe.exists) {
       transaction.create(equipeTelos, {
         nome: 'Equipe Telos de demonstração',
@@ -73,7 +96,10 @@ try {
       empresa,
       {
         nome: 'Empresa de demonstração',
-        fuso: 'America/Sao_Paulo',
+        fuso:
+          process.env.TELOS_DEMO_FUSO ??
+          empresaAtual.get('fuso') ??
+          'America/Sao_Paulo',
         status: 'ativa',
       },
       { merge: true },
@@ -92,7 +118,10 @@ try {
       {
         nome: 'Linha de demonstração',
         telefone: '550000000001',
-        wahaServidor: 'http://127.0.0.1:3002',
+        wahaServidor:
+          process.env.TELOS_WAHA_URL ??
+          linhaAtual.get('wahaServidor') ??
+          'http://127.0.0.1:3002',
         wahaSessao: 'telos-local',
         status: 'ativa',
       },
@@ -101,7 +130,7 @@ try {
     transaction.set(webhook, { empresaId, linhaId });
   });
   process.stdout.write(
-    'Empresa, Linha, Gestor e Equipe Telos disponíveis no emulador.\n',
+    'Empresa, Linha, Gestor, Atendente e Equipe Telos disponíveis no emulador.\n',
   );
 } finally {
   await deleteApp(app);

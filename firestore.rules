@@ -1,10 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function gestorAtivo(empresaId) {
+    function perfilAtivo(empresaId) {
       let perfil = get(/databases/$(database)/documents/empresas/$(empresaId)/atendentes/$(request.auth.uid)).data;
       return perfil.ativo == true
-        && perfil.papel == 'gestor'
+        && perfil.papel == request.auth.token.papel
         && perfil.primeiroAcessoEm is timestamp
         && perfil.get('revisaoAcesso', 0) == request.auth.token.get('revisaoAcesso', 0);
     }
@@ -12,9 +12,12 @@ service cloud.firestore {
     match /empresas/{empresaId}/conversas/{conversaId} {
       allow read: if request.auth != null
         && request.auth.token.empresaId == empresaId
-        && request.auth.token.papel == 'gestor'
         && request.auth.token.trocarSenha == false
-        && gestorAtivo(empresaId);
+        && perfilAtivo(empresaId)
+        && (request.auth.token.papel == 'gestor'
+          || (request.auth.token.papel == 'atendente'
+            && (resource.data.donoId == request.auth.uid
+              || (resource.data.donoId == null && resource.data.estado == 'aguardandoHumano'))));
     }
   }
 }

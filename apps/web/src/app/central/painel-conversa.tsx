@@ -1,0 +1,159 @@
+'use client';
+
+import { mensagensPainelSchema, type Conversa, type MensagemPainel, type PapelAtendente } from '@telos/contracts';
+import type { User } from 'firebase/auth';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { chamarApi, ErroApi } from '@/lib/sessao';
+
+type Pagina = ReturnType<typeof mensagensPainelSchema.parse>;
+type Props = {
+  id: string; conversa: Conversa; usuario: User; papel: PapelAtendente;
+  aoAssumir: () => void; fechar: () => void;
+};
+
+const estados: Record<NonNullable<MensagemPainel['estadoEnvio']>, string> = {
+  pendente: 'Na fila de envio', enviando: 'Enviando', enviada: 'Enviada',
+  bloqueada: 'Envio bloqueado', incerta: 'Envio sem confirmação', falhou: 'Falha no envio',
+};
+
+export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar }: Props) {
+  const rota = '/conversas/' + encodeURIComponent(id);
+  const [pagina, setPagina] = useState<Pagina | null>(null);
+  const [antigas, setAntigas] = useState<MensagemPainel[]>([]);
+  const [cursorAntigas, setCursorAntigas] = useState<string | null>();
+  const [falha, setFalha] = useState('');
+  const [optOutDetectado, setOptOutDetectado] = useState(false);
+  const [texto, setTexto] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const fim = useRef<HTMLDivElement>(null);
+  const operacao = useRef<{ texto: string; revisao: number; id: string } | null>(null);
+  const podeResponder = conversa.donoId === usuario.uid && conversa.estado === 'comAtendente';
+  const podeAssumir = conversa.estado !== 'encerrada' && conversa.donoId !== usuario.uid
+    && (papel === 'gestor' || (conversa.estado === 'aguardandoHumano' && conversa.donoId === null));
+  const optOut = optOutDetectado || pagina?.optOut;
+
+  const buscar = useCallback(async (signal?: AbortSignal, cursor?: string) => {
+    const query = cursor ? '?antes=' + encodeURIComponent(cursor) : '';
+    const resposta = await chamarApi(usuario, rota + '/mensagens' + query, { signal });
+    return mensagensPainelSchema.parse(await resposta.json());
+  }, [rota, usuario]);
+
+  async function atualizar() {
+    setPagina(await buscar());
+  }
+
+  useEffect(() => {
+    const consulta = new AbortController();
+    void buscar(consulta.signal).then((dados) => {
+      if (!consulta.signal.aborted) setPagina(dados);
+    }).catch(() => {
+      if (!consulta.signal.aborted) setFalha('Não foi possível carregar as mensagens.');
+    });
+    return () => consulta.abort();
+  }, [buscar, conversa.ultimaMensagem.mensagemId, conversa.naoLidas, conversa.donoId]);
+
+  const enviando = pagina?.mensagens.some(({ estadoEnvio }) => estadoEnvio === 'pendente' || estadoEnvio === 'enviando');
+  useEffect(() => {
+    if (!enviando) return;
+    const controle = new AbortController();
+    let emAndamento = false;
+    const intervalo = window.setInterval(() => {
+      if (emAndamento) return;
+      emAndamento = true;
+      void buscar(controle.signal).then((dados) => {
+        if (!controle.signal.aborted) setPagina(dados);
+      }).catch(() => {}).finally(() => { emAndamento = false; });
+    }, 1_000);
+    return () => { controle.abort(); window.clearInterval(intervalo); };
+  }, [buscar, enviando]);
+
+  const ultimaId = pagina?.mensagens[0]?.id;
+  useEffect(() => {
+    fim.current?.scrollIntoView({ block: 'nearest' });
+  }, [ultimaId]);
+
+  async function assumir() {
+    setOcupado(true);
+    setFalha('');
+    try {
+      await chamarApi(usuario, rota + '/assumir', { method: 'POST', body: JSON.stringify({ donoId: conversa.donoId, revisao: conversa.revisao }) });
+      aoAssumir();
+    } catch (erro) {
+      setFalha(erro instanceof ErroApi ? erro.message : 'Não foi possível assumir a Conversa. Tente novamente.');
+    } finally { setOcupado(false); }
+  }
+
+  async function responder(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (!texto.trim() || !podeResponder || optOut) return;
+    const mensagem = texto.trim();
+    if (operacao.current?.texto !== mensagem || operacao.current.revisao !== conversa.revisao) {
+      operacao.current = { texto: mensagem, revisao: conversa.revisao, id: crypto.randomUUID() };
+    }
+    setOcupado(true);
+    setFalha('');
+    try {
+      await chamarApi(usuario, rota + '/responder', {
+        method: 'POST',
+        body: JSON.stringify({ operacaoId: operacao.current.id, revisao: conversa.revisao, texto: mensagem }),
+      });
+      operacao.current = null;
+      setTexto('');
+      await atualizar();
+    } catch (erro) {
+      if (erro instanceof ErroApi && erro.codigo === 'OPT_OUT') setOptOutDetectado(true);
+      else setFalha(erro instanceof ErroApi ? erro.message : 'Não foi possível atualizar o envio. Confira o histórico.');
+    } finally { setOcupado(false); }
+  }
+
+  const mais = cursorAntigas === undefined ? pagina?.proximo : cursorAntigas;
+  const mensagens = Array.from(new Map(
+    [...antigas, ...(pagina?.mensagens ?? [])].map((mensagem) => [mensagem.id, mensagem]),
+  ).values()).sort((a, b) => a.enviadaEm.localeCompare(b.enviadaEm));
+
+  return (
+    <section className="painel-conversas painel-atendimento" aria-label="Conversa aberta">
+      <header className="cabecalho-lista cabecalho-atendimento">
+        <h2>{conversa.contatoNome ?? 'Contato sem nome'}</h2>
+        <div className="acoes-cabecalho">
+          {podeAssumir && <button type="button" className="botao" disabled={ocupado} onClick={assumir}>Assumir conversa</button>}
+          <button type="button" className="botao-secundario" aria-label="Fechar conversa" onClick={fechar}>Fechar</button>
+        </div>
+      </header>
+      {falha && <div className="estado-lista" role="alert">
+        <p className="erro">{falha}</p>
+        <button type="button" className="botao-secundario" onClick={() => {
+          setFalha('');
+          void atualizar().catch(() => setFalha('Não foi possível carregar as mensagens.'));
+        }}>Atualizar conversa</button>
+      </div>}
+      <div className="historico-conversa">
+        {!pagina && !falha && <p role="status">Carregando mensagens…</p>}
+        {mais && <button type="button" className="botao-secundario" disabled={carregandoMais} onClick={() => {
+          setCarregandoMais(true);
+          void buscar(undefined, mais).then((dados) => {
+            setAntigas((lista) => [...lista, ...dados.mensagens]);
+            setCursorAntigas(dados.proximo);
+          }).catch(() => setFalha('Não foi possível carregar mensagens anteriores.'))
+            .finally(() => setCarregandoMais(false));
+        }}>Carregar mensagens anteriores</button>}
+        {mensagens.map((mensagem) => <article key={mensagem.id}
+          className={'mensagem-conversa ' + (mensagem.direcao === 'saida' ? 'mensagem-saida' : 'mensagem-entrada')}>
+          <p>{mensagem.texto}</p>
+          {mensagem.estadoEnvio && <p className="estado-mensagem">{estados[mensagem.estadoEnvio]}</p>}
+          {mensagem.motivo && <p className="estado-mensagem">{mensagem.motivo}</p>}
+        </article>)}
+        <div ref={fim} />
+      </div>
+      {optOut ? <p role="status" className="opt-out-aviso">Opt-out ativo. O Contato pediu para interromper os envios.</p>
+        : podeResponder && pagina && (
+          <form className="formulario-resposta" onSubmit={responder}>
+            <label htmlFor="resposta">Resposta</label>
+            <textarea id="resposta" value={texto} onChange={(e) => setTexto(e.target.value)} rows={2} maxLength={4096} required />
+            <button className="botao" disabled={ocupado || !texto.trim()}>Enviar resposta</button>
+          </form>
+        )}
+    </section>
+  );
+}

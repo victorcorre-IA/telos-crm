@@ -1,11 +1,28 @@
 import { Module } from '@nestjs/common';
+import { AcessoModule } from '../acesso/index.js';
+import { LinhasModule } from '../canais/index.js';
+import { PerfisModule } from '../contas/index.js';
 import { EventosModule } from '../eventos/index.js';
+import { DespacharEnvios } from './application/despachar-envios.js';
+import { ProcessarEnvio } from './application/processar-envio.js';
 import { RegistrarMensagemRecebida } from './application/registrar-mensagem-recebida.js';
+import { ConversasController } from './conversas.controller.js';
+import { EnviosController } from './envios.controller.js';
+import { AtendimentoHumanoRepository } from './infra/atendimento-humano.repository.js';
 import { ConversasRepository } from './infra/conversas.repository.js';
+import { EnviosRepository } from './infra/envios.repository.js';
 
 @Module({
-  imports: [EventosModule],
-  providers: [RegistrarMensagemRecebida, ConversasRepository],
+  imports: [AcessoModule, EventosModule, LinhasModule, PerfisModule],
+  controllers: [ConversasController, EnviosController],
+  providers: [
+    RegistrarMensagemRecebida,
+    ConversasRepository,
+    AtendimentoHumanoRepository,
+    EnviosRepository,
+    ProcessarEnvio,
+    DespacharEnvios,
+  ],
   exports: [RegistrarMensagemRecebida],
 })
 export class ConversasModule {}

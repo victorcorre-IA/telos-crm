@@ -58,9 +58,13 @@ export const webhookWahaSchema = z.object({
 export const linhaSchema = z.object({
   nome: z.string(),
   telefone: z.string(),
-  wahaServidor: z.url(),
+  wahaServidor: z.url({ protocol: /^https?$/ }),
   wahaSessao: z.string().min(1),
   status: z.string(),
+  proximoEnvioEm: dataSchema.optional(),
+  envioEmCurso: z
+    .object({ eventId: documentoIdSchema, ate: dataSchema })
+    .optional(),
 });
 
 export const contatoSchema = z.object({
@@ -181,6 +185,7 @@ export const perfilAtendenteSchema = z.object({
   email: emailContaSchema,
   papel: papelAtendenteSchema,
   ativo: z.boolean(),
+  conversasAbertas: z.number().int().nonnegative().default(0),
   primeiroAcessoEm: dataSchema.nullable(),
   trocaSenhaAte: dataSchema.optional(),
   revisaoAcesso: z.number().int().nonnegative().default(0),
@@ -217,3 +222,88 @@ export const erroApiSchema = z.object({
   codigo: z.string().optional(),
   message: z.string().optional(),
 });
+
+export const assumirConversaSchema = z.strictObject({
+  donoId: documentoIdSchema.nullable(),
+  revisao: z.number().int().nonnegative(),
+});
+
+export const responderConversaSchema = z.strictObject({
+  operacaoId: z.uuid(),
+  revisao: z.number().int().nonnegative(),
+  texto: z.string().trim().min(1).max(4096),
+});
+
+export const estadoEnvioSchema = z.enum([
+  "pendente",
+  "enviando",
+  "enviada",
+  "bloqueada",
+  "incerta",
+  "falhou",
+]);
+
+export const mensagemSaidaSchema = z.object({
+  direcao: z.literal("saida"),
+  atendimentoId: documentoIdSchema,
+  texto: z.string(),
+  enviadaEm: dataSchema,
+  estadoEnvio: estadoEnvioSchema,
+  uid: documentoIdSchema,
+  wahaMensagemId: documentoIdSchema.optional(),
+  motivo: z.string().optional(),
+});
+
+export const mensagemPainelSchema = z.object({
+  id: documentoIdSchema,
+  direcao: z.enum(["entrada", "saida"]),
+  texto: z.string(),
+  enviadaEm: z.iso.datetime(),
+  estadoEnvio: estadoEnvioSchema.optional(),
+  motivo: z.string().optional(),
+});
+
+export const mensagensPainelSchema = z.object({
+  mensagens: mensagemPainelSchema.array(),
+  proximo: documentoIdSchema.nullable(),
+  optOut: z.boolean(),
+});
+
+export const respostaEnfileiradaSchema = z.object({
+  mensagemId: documentoIdSchema,
+});
+
+export const envioEventoSchema = z.object({
+  tipo: z.literal("message.send.requested"),
+  eventId: documentoIdSchema,
+  traceId: z.uuid(),
+  empresaId: documentoIdSchema,
+  linhaId: documentoIdSchema,
+  linhaChave: documentoIdSchema,
+  conversaId: documentoIdSchema,
+  mensagemId: documentoIdSchema,
+  revisao: z.number().int().nonnegative(),
+  ocorridoEm: dataSchema,
+  disponivelEm: dataSchema,
+  concluidoEm: z.literal(null),
+});
+
+export type AssumirConversa = z.infer<typeof assumirConversaSchema>;
+export type ResponderConversa = z.infer<typeof responderConversaSchema>;
+export type MensagemSaida = z.infer<typeof mensagemSaidaSchema>;
+export type MensagemPainel = z.infer<typeof mensagemPainelSchema>;
+export type EnvioEvento = z.infer<typeof envioEventoSchema>;
+
+export const eventoAtendimentoSchema = z.object({
+  tipo: z.enum(["conversation.assigned", "contact.opted_out"]),
+  eventId: documentoIdSchema,
+  traceId: z.uuid(),
+  empresaId: documentoIdSchema,
+  conversaId: documentoIdSchema,
+  contatoId: documentoIdSchema,
+  ocorridoEm: dataSchema,
+  donoId: documentoIdSchema.optional(),
+  revisao: z.number().int().nonnegative().optional(),
+});
+
+export type EventoAtendimento = z.infer<typeof eventoAtendimentoSchema>;

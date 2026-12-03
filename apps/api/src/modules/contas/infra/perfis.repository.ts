@@ -6,7 +6,11 @@ import {
   type PapelAtendente,
   type PerfilAtendente,
 } from '@telos/contracts';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  type Firestore,
+  type Transaction,
+} from 'firebase-admin/firestore';
 import { FIRESTORE } from '../../../infra/firebase.module.js';
 import {
   ContaEmConflito,
@@ -26,13 +30,63 @@ export class PerfisRepository {
     return this.empresa(empresaId).collection('atendentes').doc(uid);
   }
 
+  async buscarEmpresa(empresaId: string, transaction: Transaction) {
+    const doc = await transaction.get(this.empresa(empresaId));
+    return doc.exists ? empresaSchema.parse(doc.data()) : null;
+  }
+
+  async registrarAssuncao(
+    transaction: Transaction,
+    empresaId: string,
+    uid: string,
+    anteriorId: string | null,
+    papel: PapelAtendente,
+    revisaoAcesso: number,
+    agora: Date,
+  ) {
+    const ref = this.atendente(empresaId, uid);
+    const anteriorRef =
+      anteriorId && anteriorId !== uid
+        ? this.atendente(empresaId, anteriorId)
+        : null;
+    const [doc, anterior] = await transaction.getAll(
+      ref,
+      ...(anteriorRef ? [anteriorRef] : []),
+    );
+    if (!doc.exists) throw new ContaSemPermissao();
+    const perfil = perfilAtendenteSchema.parse(doc.data());
+    if (
+      !perfil.ativo ||
+      !perfil.primeiroAcessoEm ||
+      perfil.papel !== papel ||
+      perfil.revisaoAcesso !== revisaoAcesso
+    )
+      throw new ContaSemPermissao();
+
+    transaction.update(ref, {
+      conversasAbertas: perfil.conversasAbertas + 1,
+      ultimaAtribuicaoEm: agora,
+    });
+    if (anterior?.exists) {
+      const perfilAnterior = perfilAtendenteSchema.parse(anterior.data());
+      transaction.update(anterior.ref, {
+        conversasAbertas: Math.max(0, perfilAnterior.conversasAbertas - 1),
+      });
+    }
+  }
+
   async buscarEquipeTelos(uid: string) {
     const doc = await this.firestore.collection('equipeTelos').doc(uid).get();
     return doc.exists ? membroEquipeTelosSchema.parse(doc.data()) : null;
   }
 
-  async buscarAtendente(empresaId: string, uid: string) {
-    const doc = await this.atendente(empresaId, uid).get();
+  async buscarAtendente(
+    empresaId: string,
+    uid: string,
+    transaction?: Transaction,
+  ) {
+    const ref = this.atendente(empresaId, uid);
+    const doc = await (transaction ? transaction.get(ref) : ref.get());
     return doc.exists ? perfilAtendenteSchema.parse(doc.data()) : null;
   }
 

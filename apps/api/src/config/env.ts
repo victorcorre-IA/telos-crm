@@ -8,6 +8,20 @@ const configSchema = z
     FIREBASE_WEB_API_KEY: z.string().min(1).optional(),
     FIRESTORE_EMULATOR_HOST: z.string().min(1).optional(),
     FIREBASE_AUTH_EMULATOR_HOST: z.string().min(1).optional(),
+    WAHA_API_KEY: z.string().min(1).optional(),
+    TELOS_ENVIO_LOCAL: z
+      .enum(['1', '0'])
+      .optional()
+      .transform((value) => value === '1'),
+    TELOS_CLOUD_TASKS_QUEUE: z
+      .string()
+      .regex(/^projects\/[^/]+\/locations\/[^/]+\/queues\/[^/]+$/)
+      .optional(),
+    TELOS_ENVIOS_URL: z
+      .url({ protocol: /^https$/ })
+      .transform((value) => new URL(value).origin)
+      .optional(),
+    TELOS_ENVIOS_SERVICE_ACCOUNT: z.email().optional(),
     WAHA_WEBHOOK_HMAC_KEY: z.string().min(32),
     WEB_ORIGIN: z.url().transform((value) => new URL(value).origin),
   })
@@ -18,6 +32,36 @@ const configSchema = z
     {
       message:
         'Um projeto de demonstração exige os emuladores de Auth e Firestore.',
+    },
+  )
+  .refine(
+    (env) =>
+      !env.TELOS_ENVIO_LOCAL ||
+      (env.FIREBASE_PROJECT_ID.startsWith('demo-') &&
+        !env.TELOS_CLOUD_TASKS_QUEUE),
+    {
+      path: ['TELOS_ENVIO_LOCAL'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.FIREBASE_PROJECT_ID.startsWith('demo-') ||
+      Boolean(
+        env.TELOS_CLOUD_TASKS_QUEUE &&
+        env.TELOS_ENVIOS_URL &&
+        env.TELOS_ENVIOS_SERVICE_ACCOUNT &&
+        env.WAHA_API_KEY,
+      ),
+    {
+      path: ['TELOS_CLOUD_TASKS_QUEUE'],
+    },
+  )
+  .refine(
+    (env) =>
+      !env.FIREBASE_PROJECT_ID.startsWith('demo-') ||
+      !env.TELOS_CLOUD_TASKS_QUEUE,
+    {
+      path: ['TELOS_CLOUD_TASKS_QUEUE'],
     },
   );
 

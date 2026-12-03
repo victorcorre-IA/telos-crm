@@ -56,7 +56,7 @@ test('Equipe Telos cria Empresa e Gestor, que troca a senha, cria um Atendente e
 
   await entrar(page, emailAtendente, senhaProvisoria);
   await trocarSenha(page);
-  await expect(page.getByText('Seu acesso como Atendente está pronto.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fila', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sair', exact: true }).click();
 
   await entrar(page, emailGestor, novaSenha);
