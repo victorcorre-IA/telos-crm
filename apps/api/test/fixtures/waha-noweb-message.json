@@ -1,0 +1,47 @@
+{
+  "id": "evt_00000000000000000000000001",
+  "timestamp": 1784724406295,
+  "event": "message",
+  "session": "telos-local",
+  "me": {
+    "id": "550000000001@c.us",
+    "pushName": "Linha de teste"
+  },
+  "payload": {
+    "id": "false_000000000002@lid_AAAAAAAAAAAAAAAAAAAAAAAA",
+    "timestamp": 1784724406,
+    "from": "000000000002@lid",
+    "fromMe": false,
+    "source": "app",
+    "body": "Olá, preciso de atendimento.",
+    "hasMedia": false,
+    "media": null,
+    "ack": 2,
+    "ackName": "DEVICE",
+    "location": null,
+    "vCards": null,
+    "replyTo": null,
+    "_data": {
+      "key": {
+        "remoteJid": "000000000002@lid",
+        "fromMe": false,
+        "id": "AAAAAAAAAAAAAAAAAAAAAAAA",
+        "participant": null,
+        "addressingMode": "lid"
+      },
+      "messageTimestamp": 1784724406,
+      "pushName": "Contato de teste",
+      "broadcast": false,
+      "message": { "conversation": "Olá, preciso de atendimento." },
+      "status": 3
+    }
+  },
+  "engine": "NOWEB",
+  "environment": {
+    "version": "2026.7.1",
+    "engine": "NOWEB",
+    "tier": "PLUS",
+    "browser": null,
+    "platform": "linux/x64"
+  }
+}

@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Contato, MensagemRecebida, WebhookWaha } from '@telos/contracts';
+import { hashIds } from '../domain/ids.js';
+import { ConversasRepository } from '../infra/conversas.repository.js';
+
+type Entrada = WebhookWaha & {
+  mensagemId: string;
+  chatId: string;
+  nome: string | null;
+  texto: string;
+  enviadaEm: Date;
+  bruta: string;
+};
+
+@Injectable()
+export class RegistrarMensagemRecebida {
+  constructor(
+    @Inject(ConversasRepository)
+    private readonly conversas: ConversasRepository,
+  ) {}
+
+  async executar(entrada: Entrada) {
+    const {
+      empresaId,
+      linhaId,
+      mensagemId,
+      chatId,
+      nome,
+      texto,
+      enviadaEm,
+      bruta,
+    } = entrada;
+    const contatoId = hashIds(empresaId, chatId);
+    const conversaId = hashIds(linhaId, contatoId);
+    const eventId = hashIds(
+      'message.received',
+      empresaId,
+      conversaId,
+      mensagemId,
+    );
+    const traceId = randomUUID();
+    const recebidaEm = new Date();
+
+    const contatoNovo: Contato = {
+      nome,
+      telefone: /^\d+@c\.us$/.test(chatId) ? chatId.split('@')[0] : null,
+      whatsappIds: [chatId],
+      donoCarteiraId: null,
+      origemLinhaId: linhaId,
+      optOut: false,
+      forcaHumano: false,
+    };
+    const mensagem: Omit<MensagemRecebida, 'atendimentoId'> = {
+      texto,
+      enviadaEm,
+      recebidaEm,
+      bruta,
+    };
+
+    await this.conversas.registrarRecebimento({
+      empresaId,
+      linhaId,
+      contatoId,
+      conversaId,
+      mensagemId,
+      eventId,
+      traceId,
+      contatoNovo,
+      mensagem,
+    });
+  }
+}

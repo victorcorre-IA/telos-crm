@@ -1,0 +1,132 @@
+import { z } from "zod";
+
+export const documentoIdSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^[^/]+$/)
+  .refine((id) => id !== "." && id !== ".." && !/^__.*__$/.test(id));
+
+const dataSchema = z
+  .union([
+    z.date(),
+    z
+      .object({
+        seconds: z.number().int(),
+        nanoseconds: z.number().int().min(0).max(999_999_999),
+      })
+      .transform(
+        ({ seconds, nanoseconds }) =>
+          new Date(seconds * 1_000 + nanoseconds / 1_000_000),
+      ),
+  ])
+  .pipe(z.date());
+
+export const wahaMensagemSchema = z.looseObject({
+  event: z.literal("message"),
+  engine: z.literal("NOWEB"),
+  session: z.string().min(1),
+  payload: z.looseObject({
+    id: documentoIdSchema,
+    timestamp: z.number().positive().max(253_402_300_799),
+    from: z.string().min(1).max(256),
+    fromMe: z.boolean(),
+    hasMedia: z.boolean(),
+    body: z.string().max(65_536).nullish(),
+    _data: z.looseObject({ pushName: z.string().max(512).nullish() }).nullish(),
+  }),
+});
+
+export const claimsFirebaseSchema = z.discriminatedUnion("papel", [
+  z.object({
+    papel: z.enum(["gestor", "atendente"]),
+    empresaId: documentoIdSchema,
+    trocarSenha: z.boolean(),
+  }),
+  z.object({
+    papel: z.literal("equipeTelos"),
+    trocarSenha: z.boolean(),
+  }),
+]);
+
+export const webhookWahaSchema = z.object({
+  empresaId: documentoIdSchema,
+  linhaId: documentoIdSchema,
+});
+
+export const linhaSchema = z.object({
+  nome: z.string(),
+  telefone: z.string(),
+  wahaServidor: z.url(),
+  wahaSessao: z.string().min(1),
+  status: z.string(),
+});
+
+export const contatoSchema = z.object({
+  nome: z.string().nullable(),
+  telefone: z.string().nullable(),
+  whatsappIds: z.array(z.string()),
+  donoCarteiraId: documentoIdSchema.nullable(),
+  origemLinhaId: documentoIdSchema,
+  optOut: z.boolean(),
+  forcaHumano: z.boolean(),
+});
+
+const ultimaMensagemSchema = z.object({
+  mensagemId: documentoIdSchema,
+  texto: z.string(),
+  enviadaEm: dataSchema,
+});
+
+export const atendimentoNaConversaSchema = z.object({
+  estado: z.enum([
+    "iaAtendendo",
+    "aguardandoHumano",
+    "comAtendente",
+    "encerrada",
+  ]),
+  donoId: documentoIdSchema.nullable(),
+  revisao: z.number().int().nonnegative(),
+  atendimentoAtualId: documentoIdSchema,
+  ultimaMensagem: ultimaMensagemSchema,
+  naoLidas: z.number().int().nonnegative(),
+  aguardandoDesde: dataSchema.nullable(),
+});
+
+export const conversaSchema = atendimentoNaConversaSchema.extend({
+  linhaId: documentoIdSchema,
+  contatoId: documentoIdSchema,
+  contatoNome: z.string().nullable(),
+});
+
+export const mensagemRecebidaSchema = z.object({
+  atendimentoId: documentoIdSchema,
+  texto: z.string(),
+  enviadaEm: dataSchema,
+  recebidaEm: dataSchema,
+  bruta: z.string(),
+});
+
+export const mensagemRecebidaEventoSchema = z.object({
+  tipo: z.literal("message.received"),
+  eventId: documentoIdSchema,
+  traceId: z.uuid(),
+  empresaId: documentoIdSchema,
+  linhaId: documentoIdSchema,
+  contatoId: documentoIdSchema,
+  conversaId: documentoIdSchema,
+  mensagemId: documentoIdSchema,
+  revisao: z.number().int().nonnegative(),
+  ocorridoEm: dataSchema,
+});
+
+export type WahaMensagem = z.infer<typeof wahaMensagemSchema>;
+export type ClaimsFirebase = z.infer<typeof claimsFirebaseSchema>;
+export type WebhookWaha = z.infer<typeof webhookWahaSchema>;
+export type Contato = z.infer<typeof contatoSchema>;
+export type Conversa = z.infer<typeof conversaSchema>;
+export type AtendimentoNaConversa = z.infer<typeof atendimentoNaConversaSchema>;
+export type MensagemRecebida = z.infer<typeof mensagemRecebidaSchema>;
+export type MensagemRecebidaEvento = z.infer<
+  typeof mensagemRecebidaEventoSchema
+>;

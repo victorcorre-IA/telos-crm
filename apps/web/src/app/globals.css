@@ -1,1 +1,161 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  background: #f4f7f6;
+  color: #172820;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 3px solid #00826e;
+  outline-offset: 3px;
+}
+
+.login {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 1.25rem;
+}
+
+.painel-login, .painel-conversas {
+  border: 1px solid #dce8e3;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.painel-login {
+  width: min(100%, 26rem);
+  padding: clamp(1.25rem, 5vw, 2.25rem);
+}
+
+.marca {
+  color: #176455;
+  font-weight: 750;
+}
+
+h1 {
+  margin-block: .5rem 1.5rem;
+  color: #122820;
+  font-size: clamp(1.65rem, 3.5vw, 2.25rem);
+  font-weight: 720;
+  line-height: 1.14;
+}
+
+.formulario-login {
+  display: grid;
+  gap: .55rem;
+}
+
+.formulario-login label {
+  font-weight: 650;
+}
+
+.formulario-login input {
+  width: 100%;
+  margin-bottom: .65rem;
+  border: 1px solid #a9bfb6;
+  border-radius: .5rem;
+  padding: .65rem .75rem;
+}
+
+.botao, .botao-secundario {
+  min-height: 2.75rem;
+  border-radius: .5rem;
+  padding: .55rem .9rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.botao {
+  background: #126958;
+  color: #fff;
+}
+
+.botao:hover {
+  background: #0a5748;
+}
+
+.botao:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+.botao-secundario {
+  border: 1px solid #b8cdc4;
+  color: #16584b;
+}
+
+.botao-secundario:hover {
+  background: #eef7f3;
+}
+
+.erro {
+  color: #ab2528;
+}
+
+.central {
+  width: min(100%, 64rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+}
+
+.cabecalho-lista, .conversa {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  padding: .85rem 1.25rem;
+}
+
+.cabecalho-lista h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.estado-lista {
+  padding: 1rem 1.25rem 1.5rem;
+  color: #485e54;
+}
+
+.estado-lista .botao-secundario {
+  margin-top: .75rem;
+}
+
+.conversa {
+  border-top: 1px solid #e1ebe6;
+}
+
+.resumo-conversa, .detalhes-conversa {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.contato {
+  font-weight: 650;
+}
+
+.mensagem, .detalhes-conversa {
+  color: #485e54;
+  font-size: .9rem;
+}
+
+.detalhes-conversa {
+  text-align: end;
+}
+
+.estado-conversa {
+  color: #176455;
+  font-weight: 600;
+}
+
+@media (max-width: 28rem) {
+  .conversa {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .detalhes-conversa {
+    text-align: start;
+  }
+}

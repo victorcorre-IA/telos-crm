@@ -6,6 +6,15 @@
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r --if-present test"
+    "test": "pnpm --filter @telos/contracts build && firebase emulators:exec --project demo-telos --only auth,firestore \"pnpm -r --if-present test && pnpm exec playwright test\"",
+    "emulators": "firebase emulators:start --project demo-telos --only auth,firestore",
+    "dev:api": ". ./scripts/ambiente-local.sh && pnpm --filter @telos/contracts build && pnpm --filter @telos/api start:dev",
+    "dev:web": ". ./scripts/ambiente-local.sh && pnpm --filter @telos/contracts build && pnpm --filter @telos/web dev --hostname 127.0.0.1",
+    "seed": ". ./scripts/ambiente-local.sh && node apps/api/scripts/seed-emulator.mts",
+    "demo:mensagem": ". ./scripts/ambiente-local.sh && node scripts/reproduzir-mensagem.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "firebase-tools": "^15"
   }
 }

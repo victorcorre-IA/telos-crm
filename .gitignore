@@ -4,3 +4,7 @@ coverage
 *.tsbuildinfo
 .env*
 .DS_Store
+firebase-debug.log
+firestore-debug.log
+playwright-report/
+test-results/

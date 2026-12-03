@@ -1,0 +1,20 @@
+services:
+  waha:
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.11.1}
+    ports:
+      - "127.0.0.1:3002:3000"
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WHATSAPP_START_SESSION: telos-local
+      WHATSAPP_HOOK_URL: ${WAHA_WEBHOOK_ORIGIN:-http://host.docker.internal:3001}/webhooks/waha/token-publico-da-linha-demo
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?carregue o ambiente local}
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "5"
+      WAHA_EVENTS_DOWNLOAD_MEDIA: "false"
+    volumes:
+      - sessoes-waha:/app/.sessions
+
+volumes:
+  sessoes-waha:
