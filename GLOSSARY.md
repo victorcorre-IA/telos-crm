@@ -12,15 +12,23 @@ _Avoid_: cliente, conta, organização
 
 **Contato**:
 Pessoa que fala com uma **Empresa** pelo WhatsApp.
-_Avoid_: cliente, lead, usuário
+_Avoid_: cliente, lead (fora de **Carteira de leads**), usuário
 
 **Atendente**:
 Pessoa da **Empresa** que responde **Conversas** na Central de Atendimento.
 _Avoid_: agente, operador, vendedor
 
 **Gestor**:
-**Atendente** com permissão para ver todas as **Conversas** da **Empresa**, **Assumir** qualquer uma e configurar a **Distribuição**.
+**Atendente** com permissão para ver todas as **Conversas** da **Empresa**, **Assumir** qualquer uma, configurar a **Distribuição** e criar ou desativar **Atendentes**. O primeiro **Gestor** de cada **Empresa** (a "conta master") é criado pela **Equipe Telos** na contratação.
 _Avoid_: supervisor, admin
+
+**Equipe Telos**:
+Pessoas do Telos que criam **Empresas** e o primeiro **Gestor** de cada uma, e podem criar ou desativar **Atendentes** de qualquer **Empresa** pela mesma interface do **Gestor**. Não atendem **Conversas**.
+_Avoid_: superadmin, suporte
+
+**Senha provisória**:
+Senha definida por quem cria a conta de um **Atendente** ou **Gestor**. Vale só para o primeiro acesso: até trocá-la, a pessoa não usa mais nada no Telos.
+_Avoid_: senha temporária, senha inicial
 
 ### Canal
 
@@ -93,6 +101,10 @@ _Avoid_: roteamento, atribuição automática
 **Carteira**:
 Conjunto de **Contatos** que pertencem a um **Atendente**.
 _Avoid_: portfólio, base
+
+**Carteira de leads**:
+**Contatos** da **Empresa** sem **Dono da carteira**. Todo **Contato** novo entra nela quando manda a primeira mensagem para uma **Linha**; é a única porta de entrada de **Contatos** na fase 1. Sai dela quando um **Gestor** o transfere para a **Carteira** de um **Atendente**. Suas **Conversas** vão direto para o **Rodízio**.
+_Avoid_: base de leads, contatos sem dono
 
 **Dono da carteira**:
 O **Atendente** a quem um **Contato** pertence.

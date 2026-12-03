@@ -9,4 +9,4 @@ Mensagens, **Conversas**, **Carteiras** e filas ficam no Firestore (Firebase, me
 
 ## Consequences
 
-Mensagens vivem em `conversations/{id}/messages`, para poder arquivar por **Conversa**. Quando o histórico crescer, as **Conversas** com mais de 90 a 180 dias vão para o Cloud Storage Coldline por uma rotina noturna, com TTL apagando do Firestore.
+Mensagens vivem em `empresas/{empresaId}/conversas/{conversaId}/mensagens`, para poder arquivar por **Conversa** (estrutura completa no ADR 0009). Quando o histórico crescer, as **Conversas** com mais de 90 a 180 dias vão para o Cloud Storage Coldline por uma rotina noturna, com TTL apagando do Firestore.
