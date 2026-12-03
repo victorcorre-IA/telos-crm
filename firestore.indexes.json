@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "mensagens",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "rajadaId", "order": "ASCENDING" },
+        { "fieldPath": "recebidaEm", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "conversas",
       "queryScope": "COLLECTION",
       "fields": [
@@ -27,5 +35,9 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    { "collectionGroup": "turnosIa", "fieldPath": "expiraEm", "ttl": true, "indexes": [] },
+    { "collectionGroup": "turnosIa", "fieldPath": "entrada", "indexes": [] },
+    { "collectionGroup": "turnosIa", "fieldPath": "tentativas", "indexes": [] }
+  ]
 }

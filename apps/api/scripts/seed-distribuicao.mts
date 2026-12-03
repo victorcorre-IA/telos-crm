@@ -15,24 +15,28 @@ if (
   );
 }
 const app = initializeApp({ projectId });
-const empresaId = 'empresa-distribuicao-demo';
+const usarIa = process.argv.includes('--ia');
+const cenario = usarIa ? 'ia' : 'distribuicao';
+const sessaoWaha = usarIa ? 'telos-ia-' : 'telos-dist-';
+const tokenWaha = usarIa ? 'token-publico-ia-' : 'token-publico-dist-';
+const empresaId = 'empresa-' + cenario + '-demo';
 const senha = 'Telos-demo-123!';
 const contas = [
   {
-    uid: 'distribuicao-gestor-demo',
-    email: 'gestora.distribuicao@telos.example',
+    uid: cenario + '-gestor-demo',
+    email: 'gestora.' + cenario + '@telos.example',
     nome: 'Helena Martins',
     papel: 'gestor',
   },
   {
-    uid: 'distribuicao-ana-demo',
-    email: 'ana.distribuicao@telos.example',
+    uid: cenario + '-ana-demo',
+    email: 'ana.' + cenario + '@telos.example',
     nome: 'Ana Souza',
     papel: 'atendente',
   },
   {
-    uid: 'distribuicao-bruno-demo',
-    email: 'bruno.distribuicao@telos.example',
+    uid: cenario + '-bruno-demo',
+    email: 'bruno.' + cenario + '@telos.example',
     nome: 'Bruno Lima',
     papel: 'atendente',
   },
@@ -44,7 +48,10 @@ try {
   const empresa = db.collection('empresas').doc(empresaId);
   await empresa.set(
     {
-      nome: 'Distribuição de demonstração',
+      nome: usarIa
+        ? 'Pré-atendimento de demonstração'
+        : 'Distribuição de demonstração',
+      ...(usarIa && { ia: { turnosAtivos: true } }),
       fuso: process.env.TELOS_DEMO_FUSO ?? 'America/Sao_Paulo',
       status: 'ativa',
     },
@@ -100,21 +107,21 @@ try {
     });
   }
   const batch = db.batch();
-  for (const letra of ['a', 'b']) {
-    const linhaId = 'linha-distribuicao-' + letra;
+  for (const letra of usarIa ? ['a'] : ['a', 'b']) {
+    const linhaId = 'linha-' + cenario + '-' + letra;
     batch.set(
       empresa.collection('linhas').doc(linhaId),
       {
         nome: letra === 'a' ? 'Linha principal' : 'Segunda Linha',
         telefone: letra === 'a' ? '550000000021' : '550000000022',
         wahaServidor: 'http://127.0.0.1:3004',
-        wahaSessao: 'telos-dist-' + letra,
+        wahaSessao: sessaoWaha + letra,
         status: 'ativa',
       },
       { merge: true },
     );
     const tokenHash = createHash('sha256')
-      .update('token-publico-dist-' + letra)
+      .update(tokenWaha + letra)
       .digest('hex');
     batch.set(db.collection('webhooksWaha').doc(tokenHash), {
       empresaId,
@@ -123,7 +130,7 @@ try {
   }
   await batch.commit();
   process.stdout.write(
-    'Empresa, Gestora, dois Atendentes e duas Linhas de demonstração disponíveis.\n',
+    'Empresa, Gestora, Atendentes e Linhas de demonstração disponíveis.\n',
   );
 } finally {
   await deleteApp(app);

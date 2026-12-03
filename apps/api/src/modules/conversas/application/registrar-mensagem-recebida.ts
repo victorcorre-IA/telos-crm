@@ -72,6 +72,8 @@ export class RegistrarMensagemRecebida {
       contatoNovo,
       mensagem,
     });
-    if (pedido) void this.tasks.publicarDistribuicao(pedido);
+    if (pedido?.distribuicao)
+      void this.tasks.publicarDistribuicao(pedido.distribuicao);
+    if (pedido?.ia) void this.tasks.publicarTurnoIa(pedido.ia);
   }
 }

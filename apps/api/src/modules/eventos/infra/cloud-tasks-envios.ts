@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { CloudTasksClient } from '@google-cloud/tasks';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { EnvioEvento, TarefaDistribuicao } from '@telos/contracts';
+import type {
+  EnvioEvento,
+  PedidoTurnoIa,
+  TarefaDistribuicao,
+} from '@telos/contracts';
 import { z } from 'zod';
 
 @Injectable()
@@ -49,8 +53,27 @@ export class CloudTasksEnvios {
     });
   }
 
+  agendarTurnoIa(evento: PedidoTurnoIa, recuperacao?: Date) {
+    return this.publicar(
+      'ia',
+      evento.eventId,
+      evento.iaDisponivelEm,
+      recuperacao,
+    );
+  }
+
+  publicarTurnoIa(evento: PedidoTurnoIa) {
+    return this.agendarTurnoIa(evento).catch(() => {
+      this.logger.warn({
+        evento: 'outbox.ia.agendamento',
+        empresaId: evento.empresaId,
+        traceId: evento.traceId,
+      });
+    });
+  }
+
   private async publicar(
-    destino: 'envios' | 'distribuicao',
+    destino: 'envios' | 'distribuicao' | 'ia',
     eventId: string,
     disponivelEm: Date,
     recuperacao?: Date,
@@ -81,7 +104,7 @@ export class CloudTasksEnvios {
             scheduleTime: {
               seconds: Math.ceil(disponivelEm.getTime() / 1000),
             },
-            dispatchDeadline: { seconds: 30 },
+            dispatchDeadline: { seconds: destino === 'ia' ? 60 : 30 },
             httpRequest: {
               httpMethod: 'POST',
               url: new URL(

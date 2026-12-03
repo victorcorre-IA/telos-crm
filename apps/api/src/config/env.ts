@@ -7,6 +7,22 @@ const configSchema = z
     FIREBASE_PROJECT_ID: z.string().min(1),
     FIREBASE_DATABASE_URL: z.url({ protocol: /^https$/ }).optional(),
     FIREBASE_DATABASE_EMULATOR_HOST: z.string().min(1).optional(),
+    TELOS_TURNOS_IA: z
+      .enum(['0', '1'])
+      .default('0')
+      .transform((valor) => valor === '1'),
+    TELOS_IA_LOCAL: z
+      .enum(['0', '1'])
+      .default('0')
+      .transform((valor) => valor === '1'),
+    TELOS_VERTEX_MODELO: z
+      .string()
+      .regex(/^gemini-[a-z0-9.-]+$/)
+      .default('gemini-3.5-flash-lite'),
+    TELOS_VERTEX_LOCALIZACAO: z
+      .string()
+      .regex(/^[a-z0-9-]+$/)
+      .default('global'),
     TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS: z.coerce
       .number()
       .int()
@@ -69,7 +85,11 @@ const configSchema = z
   )
   .refine(
     (env) =>
-      !(env.TELOS_ENVIO_LOCAL || env.TELOS_DISTRIBUICAO_LOCAL) ||
+      !(
+        env.TELOS_ENVIO_LOCAL ||
+        env.TELOS_DISTRIBUICAO_LOCAL ||
+        env.TELOS_IA_LOCAL
+      ) ||
       (env.FIREBASE_PROJECT_ID.startsWith('demo-') &&
         !env.TELOS_CLOUD_TASKS_QUEUE),
     {

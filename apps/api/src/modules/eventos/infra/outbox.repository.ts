@@ -2,11 +2,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   envioEventoSchema,
   tarefaDistribuicaoSchema,
+  pedidoTurnoIaSchema,
   type ResultadoDistribuicao,
   type TarefaDistribuicao,
   type EnvioEvento,
   type EventoAtendimento,
   type MensagemRecebidaEvento,
+  type PedidoTurnoIa,
 } from '@telos/contracts';
 import {
   FieldValue,
@@ -29,7 +31,8 @@ export class OutboxRepository {
       | MensagemRecebidaEvento
       | EventoAtendimento
       | EnvioEvento
-      | TarefaDistribuicao,
+      | TarefaDistribuicao
+      | PedidoTurnoIa,
   ) {
     transaction.create(this.ref(evento.eventId), evento);
   }
@@ -68,6 +71,41 @@ export class OutboxRepository {
       .limit(30)
       .get();
     return fila.docs.map((doc) => envioEventoSchema.parse(doc.data()));
+  }
+
+  async buscarTurnoIa(transaction: Transaction, eventId: string) {
+    const doc = await transaction.get(this.ref(eventId));
+    if (!doc.exists || !doc.get('iaDisponivelEm')) return null;
+    return pedidoTurnoIaSchema.parse(doc.data());
+  }
+
+  async buscarTurnosIaDisponiveis(agora: Date) {
+    const fila = await this.firestore
+      .collection('outbox')
+      .where('iaDisponivelEm', '<=', agora)
+      .orderBy('iaDisponivelEm')
+      .limit(12)
+      .get();
+    return fila.docs.map((doc) => pedidoTurnoIaSchema.parse(doc.data()));
+  }
+
+  estenderRajada(transaction: Transaction, evento: PedidoTurnoIa) {
+    const { fechaEm, iaDisponivelEm, mensagens } = evento;
+    transaction.update(this.ref(evento.eventId), {
+      fechaEm,
+      iaDisponivelEm,
+      mensagens,
+    });
+  }
+
+  reservarTurnoIa(transaction: Transaction, eventId: string, ate: Date) {
+    transaction.update(this.ref(eventId), { iaDisponivelEm: ate });
+  }
+
+  concluirTurnoIa(transaction: Transaction, eventId: string) {
+    transaction.update(this.ref(eventId), {
+      iaDisponivelEm: FieldValue.delete(),
+    });
   }
 
   async buscarPedidoDistribuicao(eventId: string, transaction?: Transaction) {

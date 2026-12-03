@@ -16,6 +16,14 @@ const estados: Record<NonNullable<MensagemPainel['estadoEnvio']>, string> = {
   bloqueada: 'Envio bloqueado', incerta: 'Envio sem confirmação', falhou: 'Falha no envio',
 };
 
+const estadosIa: Record<NonNullable<Conversa['turnoIa']>['estado'], string> = {
+  rajadaAberta: 'Rajada aberta',
+  processando: 'Turno da IA em andamento',
+  respostaPreparada: 'Resposta preparada pela IA',
+  passagemSinalizada: 'Passagem para humano sinalizada',
+  ignorado: 'Turno da IA dispensado',
+};
+
 export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar }: Props) {
   const rota = '/conversas/' + encodeURIComponent(id);
   const [pagina, setPagina] = useState<Pagina | null>(null);
@@ -32,6 +40,7 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
   const podeAssumir = conversa.estado !== 'encerrada' && conversa.donoId !== usuario.uid
     && (papel === 'gestor' || (conversa.estado === 'aguardandoHumano' && conversa.donoId === null));
   const optOut = optOutDetectado || pagina?.optOut;
+  const turno = papel === 'gestor' ? conversa.turnoIa : null;
 
   const buscar = useCallback(async (signal?: AbortSignal, cursor?: string) => {
     const query = cursor ? '?antes=' + encodeURIComponent(cursor) : '';
@@ -121,6 +130,13 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
           <button type="button" className="botao-secundario" aria-label="Fechar conversa" onClick={fechar}>Fechar</button>
         </div>
       </header>
+      {turno && <section className="resumo-turno-ia" aria-label="Pré-atendimento" role="status">
+        <strong>{estadosIa[turno.estado]}</strong>
+        <span>
+          {turno.mensagens} {turno.mensagens === 1 ? 'mensagem na Rajada' : 'mensagens na Rajada'}
+          {turno.estado === 'respostaPreparada' && ' · Envio da IA desabilitado'}
+        </span>
+      </section>}
       {falha && <div className="estado-lista" role="alert">
         <p className="erro">{falha}</p>
         <button type="button" className="botao-secundario" onClick={() => {

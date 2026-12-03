@@ -12,7 +12,11 @@ export default defineConfig({
       port: 3001,
       timeout: 120_000,
       reuseExistingServer,
-      env: { TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS: '1000', TELOS_DEVOLUCAO_DEMO_PRAZO_MS: '12000' },
+      env: {
+        TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS: '1000',
+        TELOS_DEVOLUCAO_DEMO_PRAZO_MS: '12000',
+        TELOS_TURNOS_IA: '1',
+      },
     },
     { command: 'pnpm dev:web', url: 'http://127.0.0.1:3000', timeout: 120_000, reuseExistingServer },
   ],

@@ -75,6 +75,7 @@ export const contatoSchema = z.object({
   origemLinhaId: documentoIdSchema,
   optOut: z.boolean(),
   forcaHumano: z.boolean(),
+  bloqueado: z.boolean().optional(),
 });
 
 const ultimaMensagemSchema = z.object({
@@ -100,7 +101,21 @@ export const atendimentoNaConversaSchema = z.object({
 
 export const criterioDistribuicaoSchema = z.enum(["carteira", "rodizio"]);
 
+export const turnoIaResumoSchema = z.object({
+  rajadaId: documentoIdSchema,
+  mensagens: z.number().int().positive(),
+  estado: z.enum([
+    "rajadaAberta",
+    "processando",
+    "respostaPreparada",
+    "passagemSinalizada",
+    "ignorado",
+  ]),
+});
+
 export const conversaSchema = atendimentoNaConversaSchema.extend({
+  turnoIa: turnoIaResumoSchema.nullable().optional(),
+  silenciadaAte: dataSchema.nullable().optional(),
   donoNome: z.string().nullable().optional(),
   criterioDistribuicao: criterioDistribuicaoSchema.nullable().optional(),
   distribuicaoSolicitadaNaRevisao: z.number().int().nonnegative().optional(),
@@ -118,6 +133,7 @@ export const conversaSchema = atendimentoNaConversaSchema.extend({
 });
 
 export const mensagemRecebidaSchema = z.object({
+  rajadaId: documentoIdSchema.optional(),
   atendimentoId: documentoIdSchema,
   texto: z.string(),
   enviadaEm: dataSchema,
@@ -188,6 +204,7 @@ export const empresaSchema = z.object({
   nome: nomeContaSchema,
   fuso: z.string(),
   status: z.string(),
+  ia: z.object({ turnosAtivos: z.boolean().optional() }).optional(),
 });
 
 export const empresaContaSchema = empresaSchema
@@ -342,6 +359,7 @@ export const eventoAtendimentoSchema = z.object({
     "conversation.assigned",
     "contact.opted_out",
     "distribution.no_eligible",
+    "handoff.requested",
   ]),
   eventId: documentoIdSchema,
   traceId: z.uuid(),
@@ -351,6 +369,8 @@ export const eventoAtendimentoSchema = z.object({
   ocorridoEm: dataSchema,
   donoId: documentoIdSchema.optional(),
   revisao: z.number().int().nonnegative().optional(),
+  turnoIaId: documentoIdSchema.optional(),
+  motivoIa: z.string().optional(),
 });
 
 export type EventoAtendimento = z.infer<typeof eventoAtendimentoSchema>;
@@ -434,3 +454,70 @@ export type PedidoDistribuicao = z.infer<typeof pedidoDistribuicaoSchema>;
 export type PedidoDevolucao = z.infer<typeof pedidoDevolucaoSchema>;
 export type TarefaDistribuicao = z.infer<typeof tarefaDistribuicaoSchema>;
 export type ResultadoDistribuicao = z.infer<typeof resultadoDistribuicaoSchema>;
+
+export const rajadaSchema = z.object({
+  eventId: documentoIdSchema,
+  revisao: z.number().int().nonnegative(),
+  abertaEm: dataSchema,
+  fechaEm: dataSchema,
+  mensagens: z.number().int().positive(),
+});
+export const pedidoTurnoIaSchema = rajadaSchema.extend({
+  tipo: z.literal("ai.turn.requested"),
+  traceId: z.uuid(),
+  empresaId: documentoIdSchema,
+  conversaId: documentoIdSchema,
+  contatoId: documentoIdSchema,
+  ocorridoEm: dataSchema,
+  iaDisponivelEm: dataSchema,
+});
+export const mensagemContextoIaSchema = z.object({
+  papel: z.enum(["contato", "atendente"]),
+  texto: z.string().max(1200),
+});
+export const saidaModeloIaSchema = z.object({
+  decisao: z.enum(["responder", "passagemParaHumano"]),
+  resposta: z.string().trim().max(1200),
+  resumo: z.string().trim().min(1).max(600),
+});
+export const tokensIaSchema = z.object({
+  entrada: z.number().int().nonnegative().optional(),
+  saida: z.number().int().nonnegative().optional(),
+});
+export const tentativaTurnoIaSchema = z.object({
+  prompt: z.string(),
+  saida: saidaModeloIaSchema.nullable(),
+  saidaInvalida: z.string().max(1600).optional(),
+  decisao: z.enum(["aprovada", "passagemParaHumano", "veto", "falhaModelo"]),
+  motivo: z.string().optional(),
+  tokens: tokensIaSchema.optional(),
+});
+export const turnoIaRegistroSchema = z.object({
+  rajadaId: documentoIdSchema,
+  empresaId: documentoIdSchema,
+  conversaId: documentoIdSchema,
+  revisao: z.number().int().nonnegative(),
+  traceId: z.uuid(),
+  estado: z.enum(["processando", "concluido"]),
+  iniciadoEm: dataSchema,
+  concluidoEm: dataSchema.optional(),
+  expiraEm: dataSchema,
+  modelo: z.string().optional(),
+  entrada: z.array(mensagemContextoIaSchema).optional(),
+  tentativas: z.array(tentativaTurnoIaSchema).max(3),
+  decisao: z
+    .enum(["respostaPreparada", "passagemSinalizada", "ignorado"])
+    .optional(),
+  motivo: z.string().optional(),
+  resumo: z.string().optional(),
+  envioDaIa: z.literal("desabilitado"),
+});
+
+export type Rajada = z.infer<typeof rajadaSchema>;
+export type PedidoTurnoIa = z.infer<typeof pedidoTurnoIaSchema>;
+export type MensagemContextoIa = z.infer<typeof mensagemContextoIaSchema>;
+export type SaidaModeloIa = z.infer<typeof saidaModeloIaSchema>;
+export type TokensIa = z.infer<typeof tokensIaSchema>;
+export type TentativaTurnoIa = z.infer<typeof tentativaTurnoIaSchema>;
+export type TurnoIaRegistro = z.infer<typeof turnoIaRegistroSchema>;
+export type TurnoIaResumo = z.infer<typeof turnoIaResumoSchema>;

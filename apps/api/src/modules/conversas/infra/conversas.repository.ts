@@ -9,6 +9,7 @@ import {
 import type { Firestore } from 'firebase-admin/firestore';
 import { FIRESTORE } from '../../../infra/firebase.module.js';
 import { OutboxRepository } from '../../eventos/index.js';
+import { RajadasRepository } from '../../ia/index.js';
 import { hashIds } from '../domain/ids.js';
 import { receberMensagem } from '../domain/receber-mensagem.js';
 import { PrazoDevolucao } from './prazo-devolucao.js';
@@ -33,6 +34,7 @@ export class ConversasRepository {
     @Inject(FIRESTORE) private readonly firestore: Firestore,
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
     @Inject(PrazoDevolucao) private readonly prazoDevolucao: PrazoDevolucao,
+    @Inject(RajadasRepository) private readonly rajadas: RajadasRepository,
   ) {}
 
   async registrarRecebimento(recebimento: Recebimento) {
@@ -80,6 +82,18 @@ export class ConversasRepository {
             (atual?.distribuicaoSolicitadaNaRevisao !== atendimento.revisao ||
               atual.distribuicaoPedidoId === undefined);
           const optOut = contato.optOut || contatoNovo.optOut;
+          const rajada =
+            atendimento.donoId === null
+              ? await this.rajadas.registrar(transaction, {
+                  eventId,
+                  traceId,
+                  empresaId,
+                  conversaId,
+                  contatoId,
+                  revisao: atendimento.revisao,
+                  ocorridoEm: mensagem.recebidaEm,
+                })
+              : null;
           const prazo =
             !optOut &&
             atendimento.estado === 'comAtendente' &&
@@ -131,6 +145,10 @@ export class ConversasRepository {
             conversaRef,
             {
               ...atendimento,
+              ...(atual?.revisao !== atendimento.revisao && {
+                turnoIa: null,
+              }),
+              ...(rajada && { turnoIa: rajada.resumo }),
               ...(atendimento.donoId === null && {
                 donoNome: null,
                 criterioDistribuicao: null,
@@ -152,6 +170,7 @@ export class ConversasRepository {
           transaction.create(mensagemRef, {
             ...mensagem,
             atendimentoId: atendimento.atendimentoAtualId,
+            ...(rajada && { rajadaId: rajada.resumo.rajadaId }),
           });
           const evento: MensagemRecebidaEvento = {
             tipo: 'message.received',
@@ -169,13 +188,13 @@ export class ConversasRepository {
             }),
           };
           this.outbox.registrarMensagemRecebida(transaction, evento);
-          if (prazo) return prazo;
-          if (evento.distribuicaoPendenteEm) {
-            return {
-              ...evento,
-              distribuicaoPendenteEm: evento.distribuicaoPendenteEm,
-            };
-          }
+          const distribuicao = evento.distribuicaoPendenteEm
+            ? {
+                ...evento,
+                distribuicaoPendenteEm: evento.distribuicaoPendenteEm,
+              }
+            : prazo;
+          return { distribuicao, ia: rajada?.pedido };
         },
         { maxAttempts: 3 },
       );

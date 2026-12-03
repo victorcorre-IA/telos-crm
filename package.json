@@ -8,12 +8,13 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @telos/contracts build && firebase emulators:exec --project demo-telos --only auth,firestore,database \"pnpm -r --if-present test && pnpm exec playwright test\"",
     "emulators": "firebase emulators:start --project demo-telos --only auth,firestore,database",
-    "dev:api": ". ./scripts/ambiente-local.sh && pnpm --filter @telos/contracts build && TELOS_ENVIO_LOCAL=${TELOS_ENVIO_LOCAL:-1} TELOS_DISTRIBUICAO_LOCAL=${TELOS_DISTRIBUICAO_LOCAL:-1} pnpm --filter @telos/api start:dev",
+    "dev:api": ". ./scripts/ambiente-local.sh && pnpm --filter @telos/contracts build && TELOS_ENVIO_LOCAL=${TELOS_ENVIO_LOCAL:-1} TELOS_DISTRIBUICAO_LOCAL=${TELOS_DISTRIBUICAO_LOCAL:-1} TELOS_IA_LOCAL=${TELOS_IA_LOCAL:-1} pnpm --filter @telos/api start:dev",
     "dev:web": ". ./scripts/ambiente-local.sh && pnpm --filter @telos/contracts build && pnpm --filter @telos/web dev --hostname 127.0.0.1",
     "seed": ". ./scripts/ambiente-local.sh && node apps/api/scripts/seed-emulator.mts",
     "demo:mensagem": ". ./scripts/ambiente-local.sh && node scripts/reproduzir-mensagem.mjs",
     "waha:simular": "node scripts/waha-demo.mjs",
-    "seed:distribuicao": ". ./scripts/ambiente-local.sh && node apps/api/scripts/seed-distribuicao.mts"
+    "seed:distribuicao": ". ./scripts/ambiente-local.sh && node apps/api/scripts/seed-distribuicao.mts",
+    "seed:ia": ". ./scripts/ambiente-local.sh && node apps/api/scripts/seed-distribuicao.mts --ia"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

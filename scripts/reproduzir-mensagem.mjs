@@ -17,17 +17,19 @@ fixture.payload._data.key.remoteJid = chatId;
 fixture.payload._data.key.id = id;
 fixture.payload._data.message.conversation = texto;
 
-const linhaDistribuicao = process.env.TELOS_DEMO_LINHA;
-let token = 'token-publico-da-linha-demo';
-if (linhaDistribuicao) {
-  if (!['a', 'b'].includes(linhaDistribuicao)) throw new Error('A Linha de demonstração da Distribuição deve ser a ou b.');
-  token = 'token-publico-dist-' + linhaDistribuicao;
-  fixture.session = 'telos-dist-' + linhaDistribuicao;
-}
+const linhas = new Map([
+  ['a', { token: 'token-publico-dist-a', sessao: 'telos-dist-a' }],
+  ['b', { token: 'token-publico-dist-b', sessao: 'telos-dist-b' }],
+  ['ia', { token: 'token-publico-ia-a', sessao: 'telos-ia-a' }],
+]);
+const linha = process.env.TELOS_DEMO_LINHA;
+const demo = linha ? linhas.get(linha) : { token: 'token-publico-da-linha-demo', sessao: fixture.session };
+if (!demo) throw new Error('A Linha de demonstração deve ser a, b ou ia.');
+fixture.session = demo.sessao;
 if (process.env.TELOS_DEMO_NOME) fixture.payload._data.pushName = process.env.TELOS_DEMO_NOME;
 
 const corpo = JSON.stringify(fixture);
-const resposta = await fetch('http://127.0.0.1:3001/webhooks/waha/' + token, {
+const resposta = await fetch('http://127.0.0.1:3001/webhooks/waha/' + demo.token, {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'x-webhook-hmac': createHmac('sha512', chave).update(corpo).digest('hex') },
   body: corpo,

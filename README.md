@@ -87,3 +87,16 @@ TELOS_DISTRIBUICAO_DEMO_INTERVALO_MS=1000 TELOS_DEVOLUCAO_DEMO_PRAZO_MS=12000 pn
 Com a Gestora e os dois Atendentes da demonstração conectados, deixe Ana e Bruno fora de Plantão e envie uma mensagem de um Contato novo. Ao fim das cinco novas tentativas, a Gestora vê **Sem Atendente Elegível** e os Atendentes continuam vendo a Conversa na Fila. Em seguida, ligue o Plantão da Ana, envie uma mensagem de outro Contato e confirme que ela recebeu a Conversa. Ligue o Plantão do Bruno e aguarde os 12 segundos com a Conversa sem resposta. A Central passa a mostrar **Bruno Lima** e **Devolução ao rodízio**.
 
 No ambiente regular, a Distribuição tenta novamente a cada 60 segundos e a Devolução usa `TELOS_DEVOLUCAO_MINUTOS`, com padrão de cinco minutos.
+
+## Experimentar Rajada e Turno da IA
+
+Com os emuladores e a Central rodando, suba a API com `TELOS_TURNOS_IA=1 pnpm dev:api` e rode `pnpm seed:ia`. Entre na [Central](http://127.0.0.1:3000/central) com `gestora.ia@telos.example` e a senha de demonstração `Telos-demo-123!`.
+
+Execute os dois comandos abaixo em sequência. Abra a Conversa de Laís. Depois de 8 segundos desde a última mensagem, a Central mostra duas mensagens na Rajada, a resposta preparada e o aviso de envio desabilitado.
+
+```sh
+TELOS_DEMO_LINHA=ia TELOS_DEMO_CHAT_ID=234567890123456@lid TELOS_DEMO_NOME='Laís Rocha' pnpm demo:mensagem 'Olá, preciso de ajuda.'
+TELOS_DEMO_LINHA=ia TELOS_DEMO_CHAT_ID=234567890123456@lid TELOS_DEMO_NOME='Laís Rocha' pnpm demo:mensagem 'É sobre a entrega do meu pedido.'
+```
+
+Troque o ID do Contato para repetir em outra Conversa. O provedor do modelo em projetos de demonstração é local. As configurações de produção e de recuperação estão no [ADR 0012](docs/adr/0012-turno-da-ia-com-envio-desabilitado.md).
