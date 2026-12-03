@@ -21,10 +21,11 @@ const linhas = new Map([
   ['a', { token: 'token-publico-dist-a', sessao: 'telos-dist-a' }],
   ['b', { token: 'token-publico-dist-b', sessao: 'telos-dist-b' }],
   ['ia', { token: 'token-publico-ia-a', sessao: 'telos-ia-a' }],
+  ['devolucao', { token: 'token-publico-devolucao-a', sessao: 'telos-devolucao-a' }],
 ]);
 const linha = process.env.TELOS_DEMO_LINHA;
 const demo = linha ? linhas.get(linha) : { token: 'token-publico-da-linha-demo', sessao: fixture.session };
-if (!demo) throw new Error('A Linha de demonstração deve ser a, b ou ia.');
+if (!demo) throw new Error('A Linha de demonstração deve ser a, b, ia ou devolucao.');
 fixture.session = demo.sessao;
 if (process.env.TELOS_DEMO_NOME) fixture.payload._data.pushName = process.env.TELOS_DEMO_NOME;
 

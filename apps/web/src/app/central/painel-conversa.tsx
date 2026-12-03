@@ -20,8 +20,19 @@ const estadosIa: Record<NonNullable<Conversa['turnoIa']>['estado'], string> = {
   rajadaAberta: 'Rajada aberta',
   processando: 'Turno da IA em andamento',
   respostaPreparada: 'Resposta preparada pela IA',
+  respostaEnfileirada: 'Resposta da IA registrada para envio',
   passagemSinalizada: 'Passagem para humano sinalizada',
   ignorado: 'Turno da IA dispensado',
+};
+
+const motivosPassagem: Record<NonNullable<Pagina['briefingDaPassagem']>['motivo'], string> = {
+  modelo: 'A IA sinalizou que o Contato precisa de atendimento humano.',
+  falhaModelo: 'O modelo ficou indisponível.',
+  guardrailsEsgotados: 'As propostas da IA foram vetadas.',
+  turnoInterrompido: 'O Turno da IA foi interrompido.',
+  semTexto: 'A Rajada chegou sem texto para interpretar.',
+  optOutAmbiguo: 'Possível Opt-out. Confira o alcance do pedido com o Contato.',
+  optOutInequivoco: 'Opt-out confirmado. Os envios estão bloqueados.',
 };
 
 export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar }: Props) {
@@ -41,6 +52,8 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
     && (papel === 'gestor' || (conversa.estado === 'aguardandoHumano' && conversa.donoId === null));
   const optOut = optOutDetectado || pagina?.optOut;
   const turno = papel === 'gestor' ? conversa.turnoIa : null;
+  const briefing = pagina?.briefingDaPassagem?.passagemId === conversa.passagemId
+    ? pagina?.briefingDaPassagem : null;
 
   const buscar = useCallback(async (signal?: AbortSignal, cursor?: string) => {
     const query = cursor ? '?antes=' + encodeURIComponent(cursor) : '';
@@ -60,7 +73,8 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
       if (!consulta.signal.aborted) setFalha('Não foi possível carregar as mensagens.');
     });
     return () => consulta.abort();
-  }, [buscar, conversa.ultimaMensagem.mensagemId, conversa.naoLidas, conversa.donoId]);
+  }, [buscar, conversa.ultimaMensagem.mensagemId, conversa.naoLidas, conversa.donoId,
+    conversa.passagemId, conversa.passagemPendenteId, conversa.estado]);
 
   const enviando = pagina?.mensagens.some(({ estadoEnvio }) => estadoEnvio === 'pendente' || estadoEnvio === 'enviando');
   useEffect(() => {
@@ -116,6 +130,19 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
     } finally { setOcupado(false); }
   }
 
+  async function devolverAoBot() {
+    setOcupado(true);
+    setFalha('');
+    try {
+      await chamarApi(usuario, rota + '/devolver-ao-bot', {
+        method: 'POST', body: JSON.stringify({ donoId: conversa.donoId, revisao: conversa.revisao }),
+      });
+      if (papel === 'gestor') await atualizar();
+    } catch (erro) {
+      setFalha(erro instanceof ErroApi ? erro.message : 'Não foi possível devolver ao bot. Tente novamente.');
+    } finally { setOcupado(false); }
+  }
+
   const mais = cursorAntigas === undefined ? pagina?.proximo : cursorAntigas;
   const mensagens = Array.from(new Map(
     [...antigas, ...(pagina?.mensagens ?? [])].map((mensagem) => [mensagem.id, mensagem]),
@@ -127,15 +154,33 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
         <h2>{conversa.contatoNome ?? 'Contato sem nome'}</h2>
         <div className="acoes-cabecalho">
           {podeAssumir && <button type="button" className="botao" disabled={ocupado} onClick={assumir}>Assumir conversa</button>}
+          {pagina?.podeDevolverAoBot && conversa.estado !== 'iaAtendendo' &&
+            <button type="button" className="botao-secundario" disabled={ocupado} onClick={devolverAoBot}>Devolver ao bot</button>}
           <button type="button" className="botao-secundario" aria-label="Fechar conversa" onClick={fechar}>Fechar</button>
         </div>
       </header>
-      {turno && <section className="resumo-turno-ia" aria-label="Pré-atendimento" role="status">
+      {!briefing && turno && <section className="resumo-turno-ia" aria-label="Pré-atendimento" role="status">
         <strong>{estadosIa[turno.estado]}</strong>
         <span>
           {turno.mensagens} {turno.mensagens === 1 ? 'mensagem na Rajada' : 'mensagens na Rajada'}
           {turno.estado === 'respostaPreparada' && ' · Envio da IA desabilitado'}
         </span>
+      </section>}
+      {briefing && <section className="briefing-passagem" aria-label="Briefing da passagem">
+        <h3>Briefing da passagem</h3>
+        <p>{motivosPassagem[briefing.motivo]}</p>
+        <dl>
+          <div>
+            <dt>Fala literal do Contato</dt>
+            <dd>{briefing.falaDoContato.length ? briefing.falaDoContato.map(({ mensagemId, texto, recortada }) => (
+              <blockquote key={mensagemId}>{texto}{recortada && ' […]'}</blockquote>
+            )) : 'Nenhuma fala disponível.'}</dd>
+          </div>
+          <div>
+            <dt>Leitura da IA</dt>
+            <dd>{briefing.leituraIa ?? 'Sem leitura da IA.'}</dd>
+          </div>
+        </dl>
       </section>}
       {falha && <div className="estado-lista" role="alert">
         <p className="erro">{falha}</p>
@@ -157,6 +202,9 @@ export function PainelConversa({ id, conversa, usuario, papel, aoAssumir, fechar
         {mensagens.map((mensagem) => <article key={mensagem.id}
           className={'mensagem-conversa ' + (mensagem.direcao === 'saida' ? 'mensagem-saida' : 'mensagem-entrada')}>
           <p>{mensagem.texto}</p>
+          {mensagem.origemAutomatica && <p className="estado-mensagem">
+            {mensagem.origemAutomatica === 'ia' ? 'Resposta da IA' : 'Aviso de Passagem para humano'}
+          </p>}
           {mensagem.estadoEnvio && <p className="estado-mensagem">{estados[mensagem.estadoEnvio]}</p>}
           {mensagem.motivo && <p className="estado-mensagem">{mensagem.motivo}</p>}
         </article>)}

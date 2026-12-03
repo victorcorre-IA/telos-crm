@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { withDeadline } from '../../../infra/deadline.js';
 import { CloudTasksEnvios, OutboxRepository } from '../../eventos/index.js';
 import { ProcessarTurnoIa } from './processar-turno-ia.js';
+import { ProcessarPassagem } from './processar-passagem.js';
 
 @Injectable()
 export class RecuperarTurnosIa
@@ -23,14 +24,11 @@ export class RecuperarTurnosIa
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
     @Inject(CloudTasksEnvios) private readonly tasks: CloudTasksEnvios,
     @Inject(ProcessarTurnoIa) private readonly processar: ProcessarTurnoIa,
+    @Inject(ProcessarPassagem) private readonly passagens: ProcessarPassagem,
   ) {}
 
   onApplicationBootstrap() {
-    if (
-      !this.config.get<boolean>('TELOS_TURNOS_IA') ||
-      !this.config.get<boolean>('TELOS_IA_LOCAL')
-    )
-      return;
+    if (!this.config.get<boolean>('TELOS_IA_LOCAL')) return;
     this.timer = setInterval(() => {
       if (this.trabalhando) return;
       this.trabalhando = true;
@@ -54,11 +52,12 @@ export class RecuperarTurnosIa
       5_000,
     );
     const resultados = await Promise.allSettled(
-      pedidos.map((pedido) =>
-        local
-          ? this.processar.executar(pedido.eventId)
-          : this.tasks.agendarTurnoIa(pedido, agora),
-      ),
+      pedidos.map((pedido) => {
+        if (!local) return this.tasks.agendarTurnoIa(pedido, agora);
+        return pedido.tipo === 'handoff.requested'
+          ? this.passagens.executar(pedido.eventId)
+          : this.processar.executar(pedido.eventId);
+      }),
     );
     for (const [indice, resultado] of resultados.entries()) {
       if (resultado.status === 'rejected') {

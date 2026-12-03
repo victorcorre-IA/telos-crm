@@ -9,7 +9,7 @@ async function entrar(page: Page, email: string) {
   await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible();
 }
 
-function receber(texto: string, linha: 'a' | 'b', nome: string, chatId: string) {
+function receber(texto: string, linha: 'a' | 'b' | 'devolucao', nome: string, chatId: string) {
   execFileSync('pnpm', ['demo:mensagem', texto], {
     env: { ...process.env, TELOS_DEMO_LINHA: linha, TELOS_DEMO_NOME: nome, TELOS_DEMO_CHAT_ID: chatId },
     timeout: 15_000,
@@ -92,18 +92,18 @@ test('avisa só o Gestor quando acaba a espera e devolve ao Rodízio quando o Do
   test.setTimeout(70_000);
   const deslocamento = ((24 - new Date().getUTCHours()) % 24) - 12;
   const fuso = deslocamento === 0 ? 'Etc/UTC' : 'Etc/GMT' + (deslocamento > 0 ? '-' : '+') + Math.abs(deslocamento);
-  execFileSync('pnpm', ['seed:distribuicao'], { env: { ...process.env, TELOS_DEMO_FUSO: fuso }, timeout: 15_000 });
+  execFileSync('pnpm', ['seed:distribuicao', '--devolucao'], { env: { ...process.env, TELOS_DEMO_FUSO: fuso }, timeout: 15_000 });
 
   const ana = await browser.newPage();
   const bruno = await browser.newPage();
   try {
     await Promise.all([
-      entrar(page, 'gestora.distribuicao@telos.example'),
-      entrar(ana, 'ana.distribuicao@telos.example'),
-      entrar(bruno, 'bruno.distribuicao@telos.example'),
+      entrar(page, 'gestora.devolucao@telos.example'),
+      entrar(ana, 'ana.devolucao@telos.example'),
+      entrar(bruno, 'bruno.devolucao@telos.example'),
     ]);
     await Promise.all([definirPlantao(ana, false), definirPlantao(bruno, false)]);
-    receber('Gostaria de falar com um Atendente.', 'a', 'Joana Lima', String(Date.now()) + '@lid');
+    receber('Gostaria de falar com um Atendente.', 'devolucao', 'Joana Lima', String(Date.now()) + '@lid');
     const semElegivel = page.getByRole('listitem').filter({ hasText: 'Joana Lima' });
     await expect(semElegivel.getByText('Aguardando humano')).toBeVisible();
     await expect(semElegivel.getByText('Sem Atendente Elegível')).toBeVisible({ timeout: 16_000 });
@@ -116,7 +116,7 @@ test('avisa só o Gestor quando acaba a espera e devolve ao Rodízio quando o Do
     await expect(naFila.getByText('Sem Atendente Elegível')).toHaveCount(0);
 
     await definirPlantao(ana, true);
-    receber('Preciso de ajuda com o meu pedido.', 'a', 'Luís Teixeira', String(Date.now()) + '@lid');
+    receber('Preciso de ajuda com o meu pedido.', 'devolucao', 'Luís Teixeira', String(Date.now()) + '@lid');
     const devolvida = page.getByRole('listitem').filter({ hasText: 'Luís Teixeira' });
     await expect(devolvida.getByText('Ana Souza')).toBeVisible({ timeout: 10_000 });
     await bruno.getByRole('button', { name: 'Minhas Conversas', exact: true }).click();

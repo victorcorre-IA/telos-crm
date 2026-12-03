@@ -5,8 +5,8 @@ import {
   conversaSchema,
   mensagemRecebidaSchema,
   mensagemSaidaSchema,
+  briefingDaPassagemSchema,
   type AssumirConversa,
-  type EnvioEvento,
   type MensagemPainel,
   type ResponderConversa,
 } from '@telos/contracts';
@@ -18,6 +18,7 @@ import {
 import { FIRESTORE } from '../../../infra/firebase.module.js';
 import { PerfisRepository } from '../../contas/index.js';
 import { OutboxRepository } from '../../eventos/index.js';
+import { RajadasRepository } from '../../ia/index.js';
 import {
   decidirAssumir,
   podeLerConversa,
@@ -32,6 +33,7 @@ import {
 } from '../domain/erros.js';
 import { hashIds } from '../domain/ids.js';
 import { PrazoDevolucao } from './prazo-devolucao.js';
+import { FilaDeEnvio } from './fila-de-envio.js';
 
 @Injectable()
 export class AtendimentoHumanoRepository {
@@ -40,6 +42,8 @@ export class AtendimentoHumanoRepository {
     @Inject(PerfisRepository) private readonly perfis: PerfisRepository,
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
     @Inject(PrazoDevolucao) private readonly prazoDevolucao: PrazoDevolucao,
+    @Inject(FilaDeEnvio) private readonly filaDeEnvio: FilaDeEnvio,
+    @Inject(RajadasRepository) private readonly rajadas: RajadasRepository,
   ) {}
 
   private conversa(empresaId: string, conversaId: string) {
@@ -124,6 +128,29 @@ export class AtendimentoHumanoRepository {
             )
           ).data(),
         );
+        const registroBriefing = conversa.passagemId
+          ? (
+              await transaction.get(
+                ref.collection('atendimentos').doc(conversa.atendimentoAtualId),
+              )
+            ).get('briefingDaPassagem')
+          : null;
+        const briefing = registroBriefing
+          ? briefingDaPassagemSchema.parse(registroBriefing)
+          : null;
+        const podeDevolverAoBot =
+          !contato.optOut &&
+          !contato.bloqueado &&
+          conversa.estado !== 'encerrada' &&
+          (ator.papel === 'gestor' || podeResponder(conversa, ator.uid)) &&
+          Boolean(
+            conversa.passagemId ||
+            conversa.passagemPendenteId ||
+            conversa.donoId ||
+            contato.forcaHumano,
+          ) &&
+          (await this.rajadas.configuracao(transaction, empresaId))
+            ?.enviosAtivos === true;
         const mensagensRef = ref.collection('mensagens');
         let pagina = mensagensRef
           .orderBy('enviadaEm', 'desc')
@@ -139,6 +166,10 @@ export class AtendimentoHumanoRepository {
         return {
           mensagens: docs.map(mostrarMensagem),
           optOut: contato.optOut,
+          briefingDaPassagem: briefing
+            ? { ...briefing, ocorridaEm: briefing.ocorridaEm.toISOString() }
+            : null,
+          podeDevolverAoBot,
           proximo: resultado.size > 30 ? (docs.at(-1)?.id ?? null) : null,
         };
       },
@@ -161,7 +192,6 @@ export class AtendimentoHumanoRepository {
       ator.uid,
       entrada.operacaoId,
     );
-    const eventId = hashIds('message.send.requested', mensagemId);
     const traceId = randomUUID();
     const mensagemRef = ref.collection('mensagens').doc(mensagemId);
     return this.firestore.runTransaction(
@@ -184,20 +214,6 @@ export class AtendimentoHumanoRepository {
         );
         if (contato.optOut) throw new OptOutAtivo();
 
-        const evento: EnvioEvento = {
-          tipo: 'message.send.requested',
-          eventId,
-          traceId,
-          empresaId,
-          conversaId,
-          mensagemId,
-          linhaId: conversa.linhaId,
-          linhaChave: hashIds(empresaId, conversa.linhaId),
-          revisao: conversa.revisao,
-          ocorridoEm: agora,
-          disponivelEm: agora,
-          concluidoEm: null,
-        };
         if (repetida.exists) {
           const anterior = mensagemSaidaSchema.parse(repetida.data());
           if (
@@ -207,21 +223,79 @@ export class AtendimentoHumanoRepository {
             throw new ConversaEmConflito();
           return { mensagemId, evento: null };
         }
-        transaction.create(
-          mensagemRef,
-          mensagemSaidaSchema.parse({
-            direcao: 'saida',
-            atendimentoId: conversa.atendimentoAtualId,
-            texto: entrada.texto,
-            enviadaEm: agora,
-            estadoEnvio: 'pendente',
-            uid: ator.uid,
-          }),
-        );
+        const evento = this.filaDeEnvio.registrar(transaction, {
+          traceId,
+          empresaId,
+          conversaId,
+          mensagemId,
+          linhaId: conversa.linhaId,
+          revisao: conversa.revisao,
+          atendimentoId: conversa.atendimentoAtualId,
+          texto: entrada.texto,
+          ocorridoEm: agora,
+          uid: ator.uid,
+        });
         if (conversa.devolucaoPendenteId)
           transaction.update(ref, { devolucaoPendenteId: null });
-        this.outbox.registrar(transaction, evento);
         return { mensagemId, evento };
+      },
+      { maxAttempts: 5 },
+    );
+  }
+
+  devolverAoBot(
+    empresaId: string,
+    conversaId: string,
+    ator: AtorConversa,
+    esperado: AssumirConversa,
+  ) {
+    const ref = this.conversa(empresaId, conversaId);
+    const geracaoBotId = randomUUID();
+    return this.firestore.runTransaction(
+      async (transaction) => {
+        const conversa = lerConversa(await transaction.get(ref));
+        if (
+          conversa.revisao !== esperado.revisao ||
+          conversa.donoId !== esperado.donoId ||
+          conversa.estado === 'encerrada'
+        )
+          throw new ConversaEmConflito();
+        if (ator.papel !== 'gestor' && !podeResponder(conversa, ator.uid))
+          throw new ConversaSemPermissao();
+        const contatoRef = ref.parent
+          .parent!.collection('contatos')
+          .doc(conversa.contatoId);
+        const contato = contatoSchema.parse(
+          (await transaction.get(contatoRef)).data(),
+        );
+        if (contato.optOut) throw new OptOutAtivo();
+        if (
+          contato.bloqueado ||
+          !(await this.rajadas.configuracao(transaction, empresaId))
+            ?.enviosAtivos
+        )
+          throw new ConversaEmConflito();
+        if (conversa.donoId)
+          await this.perfis.liberarConversa(
+            transaction,
+            empresaId,
+            conversa.donoId,
+          );
+        transaction.update(contatoRef, { forcaHumano: false });
+        transaction.update(ref, {
+          estado: 'iaAtendendo',
+          donoId: null,
+          donoNome: null,
+          criterioDistribuicao: null,
+          silenciadaAte: null,
+          passagemId: null,
+          passagemPendenteId: null,
+          devolucaoPendenteId: null,
+          distribuicaoPedidoId: null,
+          semElegivelEm: null,
+          turnoIa: null,
+          geracaoBotId,
+        });
       },
       { maxAttempts: 5 },
     );
@@ -235,9 +309,8 @@ function lerConversa(doc: DocumentSnapshot) {
 
 function mostrarMensagem(doc: DocumentSnapshot): MensagemPainel {
   if (doc.get('direcao') === 'saida') {
-    const { texto, enviadaEm, estadoEnvio, motivo } = mensagemSaidaSchema.parse(
-      doc.data(),
-    );
+    const { texto, enviadaEm, estadoEnvio, motivo, origemAutomatica } =
+      mensagemSaidaSchema.parse(doc.data());
     return {
       id: doc.id,
       direcao: 'saida',
@@ -245,6 +318,7 @@ function mostrarMensagem(doc: DocumentSnapshot): MensagemPainel {
       enviadaEm: enviadaEm.toISOString(),
       estadoEnvio,
       motivo,
+      ...(origemAutomatica && { origemAutomatica: origemAutomatica.tipo }),
     };
   }
   const { texto, enviadaEm } = mensagemRecebidaSchema.parse(doc.data());

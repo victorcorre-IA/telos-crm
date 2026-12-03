@@ -7,13 +7,20 @@ import {
   type PedidoTurnoIa,
   type TurnoIaResumo,
   type MensagemContextoIa,
+  type Conversa,
+  type PedidoPassagem,
 } from '@telos/contracts';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { FIRESTORE } from '../../../infra/firebase.module.js';
+import { hashIds } from '../domain/ids.js';
+import { FilaDeEnvio } from './fila-de-envio.js';
 
 @Injectable()
 export class ConversasIaRepository {
-  constructor(@Inject(FIRESTORE) private readonly firestore: Firestore) {}
+  constructor(
+    @Inject(FIRESTORE) private readonly firestore: Firestore,
+    @Inject(FilaDeEnvio) private readonly filaDeEnvio: FilaDeEnvio,
+  ) {}
 
   private conversa({ empresaId, conversaId }: PedidoTurnoIa) {
     return this.firestore.doc(`empresas/${empresaId}/conversas/${conversaId}`);
@@ -45,6 +52,34 @@ export class ConversasIaRepository {
         mensagens: pedido.mensagens,
         estado,
       },
+    });
+  }
+
+  prepararPassagem(
+    transaction: Transaction,
+    pedido: PedidoTurnoIa,
+    passagem: PedidoPassagem,
+  ) {
+    transaction.update(this.conversa(pedido), {
+      passagemPendenteId: passagem.eventId,
+    });
+  }
+
+  enfileirarRespostaIa(
+    transaction: Transaction,
+    pedido: PedidoTurnoIa,
+    conversa: Conversa,
+    texto: string,
+    agora: Date,
+  ) {
+    return this.filaDeEnvio.registrar(transaction, {
+      ...pedido,
+      linhaId: conversa.linhaId,
+      atendimentoId: conversa.atendimentoAtualId,
+      mensagemId: hashIds('respostaDaIa', pedido.eventId),
+      ocorridoEm: agora,
+      texto,
+      origemAutomatica: { tipo: 'ia', turnoIaId: pedido.eventId },
     });
   }
 

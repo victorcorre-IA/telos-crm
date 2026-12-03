@@ -10,6 +10,7 @@ import { documentoIdSchema } from '@telos/contracts';
 import { ZodValidationPipe } from '../../infra/zod-validation.pipe.js';
 import { EnviosOidcGuard } from '../eventos/index.js';
 import { ProcessarTurnoIa } from './application/processar-turno-ia.js';
+import { ProcessarPassagem } from './application/processar-passagem.js';
 import { RecuperarTurnosIa } from './application/recuperar-turnos-ia.js';
 
 @Controller('interno/ia')
@@ -17,6 +18,8 @@ import { RecuperarTurnosIa } from './application/recuperar-turnos-ia.js';
 export class IaInternaController {
   constructor(
     @Inject(ProcessarTurnoIa) private readonly processar: ProcessarTurnoIa,
+    @Inject(ProcessarPassagem)
+    private readonly processarPassagem: ProcessarPassagem,
     @Inject(RecuperarTurnosIa)
     private readonly recuperarTurnos: RecuperarTurnosIa,
   ) {}
@@ -33,5 +36,13 @@ export class IaInternaController {
     @Param('eventId', new ZodValidationPipe(documentoIdSchema)) eventId: string,
   ) {
     await this.processar.executar(eventId);
+  }
+
+  @Post('passagens/:eventId')
+  @HttpCode(204)
+  async passagem(
+    @Param('eventId', new ZodValidationPipe(documentoIdSchema)) eventId: string,
+  ) {
+    await this.processarPassagem.executar(eventId);
   }
 }

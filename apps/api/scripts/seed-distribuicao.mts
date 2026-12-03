@@ -16,9 +16,11 @@ if (
 }
 const app = initializeApp({ projectId });
 const usarIa = process.argv.includes('--ia');
-const cenario = usarIa ? 'ia' : 'distribuicao';
-const sessaoWaha = usarIa ? 'telos-ia-' : 'telos-dist-';
-const tokenWaha = usarIa ? 'token-publico-ia-' : 'token-publico-dist-';
+const testarDevolucao = process.argv.includes('--devolucao');
+const cenario = usarIa ? 'ia' : testarDevolucao ? 'devolucao' : 'distribuicao';
+const chaveDaLinha = usarIa || testarDevolucao ? cenario : 'dist';
+const sessaoWaha = 'telos-' + chaveDaLinha + '-';
+const tokenWaha = 'token-publico-' + chaveDaLinha + '-';
 const empresaId = 'empresa-' + cenario + '-demo';
 const senha = 'Telos-demo-123!';
 const contas = [
@@ -51,7 +53,12 @@ try {
       nome: usarIa
         ? 'Pré-atendimento de demonstração'
         : 'Distribuição de demonstração',
-      ...(usarIa && { ia: { turnosAtivos: true } }),
+      ...(usarIa && {
+        ia: {
+          turnosAtivos: true,
+          enviosAtivos: process.env.TELOS_DEMO_IA_ENVIOS === '1',
+        },
+      }),
       fuso: process.env.TELOS_DEMO_FUSO ?? 'America/Sao_Paulo',
       status: 'ativa',
     },
@@ -107,7 +114,7 @@ try {
     });
   }
   const batch = db.batch();
-  for (const letra of usarIa ? ['a'] : ['a', 'b']) {
+  for (const letra of usarIa || testarDevolucao ? ['a'] : ['a', 'b']) {
     const linhaId = 'linha-' + cenario + '-' + letra;
     batch.set(
       empresa.collection('linhas').doc(linhaId),

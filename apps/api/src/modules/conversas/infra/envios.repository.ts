@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   contatoSchema,
   conversaSchema,
@@ -13,6 +14,7 @@ import { FIRESTORE } from '../../../infra/firebase.module.js';
 import { LinhasRepository, type ResultadoWaha } from '../../canais/index.js';
 import { PerfisRepository } from '../../contas/index.js';
 import { OutboxRepository } from '../../eventos/index.js';
+import { motivoParaIgnorarTurno } from '../../ia/index.js';
 import { podeResponder } from '../domain/atendimento-humano.js';
 import { proximaJanelaDeEnvio } from '../domain/politica-envio.js';
 
@@ -36,6 +38,7 @@ export class EnviosRepository {
     @Inject(LinhasRepository) private readonly linhas: LinhasRepository,
     @Inject(PerfisRepository) private readonly perfis: PerfisRepository,
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
+    @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
   private refs(evento: EnvioEvento) {
@@ -101,18 +104,42 @@ export class EnviosRepository {
           empresa.collection('contatos').doc(atual.contatoId),
         );
         const contato = contatoSchema.parse(contatoDoc.data());
-        const perfil = await this.perfis.buscarAtendente(
+        const perfil = saida.uid
+          ? await this.perfis.buscarAtendente(
+              evento.empresaId,
+              saida.uid,
+              transaction,
+            )
+          : null;
+        const infoEmpresa = await this.perfis.buscarEmpresa(
           evento.empresaId,
-          saida.uid,
           transaction,
         );
+        const origem = saida.origemAutomatica;
+        const podeEnviar =
+          atual.revisao === evento.revisao &&
+          (origem?.tipo === 'ia'
+            ? this.config.get<boolean>('TELOS_TURNOS_IA') === true &&
+              infoEmpresa?.status === 'ativa' &&
+              infoEmpresa.ia?.turnosAtivos === true &&
+              infoEmpresa.ia.enviosAtivos === true &&
+              atual.estado === 'iaAtendendo' &&
+              atual.turnoIa?.rajadaId === origem.turnoIaId &&
+              motivoParaIgnorarTurno(atual, contato, evento.revisao, agora) ===
+                null
+            : origem?.tipo === 'passagemParaHumano'
+              ? !contato.bloqueado &&
+                atual.estado !== 'encerrada' &&
+                atual.passagemId === origem.passagemId &&
+                atual.aguardandoDesde !== null
+              : Boolean(
+                  saida.uid && perfil?.ativo && podeResponder(atual, saida.uid),
+                ));
         const bloqueio = contato.optOut
           ? 'O Contato pediu para interromper os envios.'
-          : atual.revisao !== evento.revisao ||
-              !podeResponder(atual, saida.uid) ||
-              !perfil?.ativo
-            ? 'O Atendimento ou o responsável mudou antes do envio.'
-            : null;
+          : podeEnviar
+            ? null
+            : 'O Atendimento ou a permissão de envio mudou.';
         if (bloqueio) {
           transaction.update(mensagem, {
             estadoEnvio: 'bloqueada',
@@ -121,10 +148,6 @@ export class EnviosRepository {
           this.outbox.concluir(transaction, eventId, agora);
           return { tipo: 'concluido' };
         }
-        const infoEmpresa = await this.perfis.buscarEmpresa(
-          evento.empresaId,
-          transaction,
-        );
         const chatId = contato.whatsappIds[0];
         if (!linha || linha.status !== 'ativa' || !infoEmpresa || !chatId) {
           transaction.update(mensagem, {
@@ -269,10 +292,12 @@ export class EnviosRepository {
                   texto: mensagemAtual.texto.slice(0, 240),
                   enviadaEm: agora,
                 },
-                ...(atual.ultimaMensagem.enviadaEm <= evento.ocorridoEm && {
-                  aguardandoDesde: null,
-                  naoLidas: 0,
-                }),
+                ...(mensagemAtual.origemAutomatica?.tipo !==
+                  'passagemParaHumano' &&
+                  atual.ultimaMensagem.enviadaEm <= evento.ocorridoEm && {
+                    aguardandoDesde: null,
+                    naoLidas: 0,
+                  }),
               });
             }
           }

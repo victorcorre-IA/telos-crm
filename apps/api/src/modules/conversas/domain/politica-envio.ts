@@ -8,7 +8,15 @@ const pedidosInequivocos = [
   /^nao (?:me )?contat(?:e|em) mais$/,
 ];
 
-export function identificarOptOut(texto: string) {
+const pedidosAmbiguos = [
+  /\bnao (?:quero|desejo|preciso|prefiro) (?:mais )?(?:receber (?:mais )?|mais )mensagens?\b/,
+  /\bnao me (?:mandem|enviem|mande|envie) (?:mais )?mensagens?\b/,
+  /\b(?:pare|parem|parar) (?:de (?:me )?(?:mandar|enviar)|com (?:essas|as)) mensagens?\b/,
+  /\b(?:remova|retire)m? meu (?:numero|contato) (?:da|de sua) lista\b/,
+  /\bnao (?:me )?contat(?:e|em) mais\b/,
+];
+
+export function classificarOptOut(texto: string) {
   const pedido = texto
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
@@ -18,7 +26,14 @@ export function identificarOptOut(texto: string) {
     .replace(/\s+/g, ' ')
     .replace(/^por favor /, '')
     .replace(/ por favor$/, '');
-  return pedidosInequivocos.some((regra) => regra.test(pedido));
+  if (pedidosInequivocos.some((regra) => regra.test(pedido)))
+    return 'inequivoco';
+  if (pedidosAmbiguos.some((regra) => regra.test(pedido))) return 'ambiguo';
+  return null;
+}
+
+export function identificarOptOut(texto: string) {
+  return classificarOptOut(texto) === 'inequivoco';
 }
 
 export function proximaJanelaDeEnvio(agora: Date, fuso: string) {

@@ -100,3 +100,16 @@ TELOS_DEMO_LINHA=ia TELOS_DEMO_CHAT_ID=234567890123456@lid TELOS_DEMO_NOME='Laí
 ```
 
 Troque o ID do Contato para repetir em outra Conversa. O provedor do modelo em projetos de demonstração é local. As configurações de produção e de recuperação estão no [ADR 0012](docs/adr/0012-turno-da-ia-com-envio-desabilitado.md).
+
+## Experimentar a Passagem para humano
+
+Com os emuladores e a Central rodando, inicie a API com `TELOS_TURNOS_IA=1 pnpm dev:api` e rode `TELOS_DEMO_IA_ENVIOS=1 pnpm seed:ia`. Entre com `gestora.ia@telos.example` e a senha local `Telos-demo-123!`.
+
+```sh
+TELOS_DEMO_LINHA=ia TELOS_DEMO_CHAT_ID=345678901234567@lid TELOS_DEMO_NOME='Júlia Reis' pnpm demo:mensagem 'Quero falar com um Atendente sobre o meu pedido.'
+TELOS_DEMO_LINHA=ia TELOS_DEMO_CHAT_ID=456789012345678@lid TELOS_DEMO_NOME='Luana Pinto' pnpm demo:mensagem 'Não quero mais receber mensagens de propaganda.'
+```
+
+Na Conversa de Júlia, acompanhe a Rajada, a Passagem, a fala literal e a leitura da IA. Na de Luana, o Briefing sinaliza o possível Opt-out. O aviso aparece no histórico e sai pelo simulador do WAHA quando a janela da Linha está aberta. Clique em **Assumir conversa** e depois em **Devolver ao bot** para observar a volta ao Pré-atendimento.
+
+O [ADR 0013](docs/adr/0013-passagem-para-humano-e-ativacao-do-envio-da-ia.md) descreve a ativação do envio por Empresa e as regras da Passagem.

@@ -6,7 +6,10 @@ import {
 } from '@telos/contracts';
 import { withDeadline } from '../../../infra/deadline.js';
 import { z } from 'zod';
-import { ConversasIaRepository } from '../../conversas/index.js';
+import {
+  ConversasIaRepository,
+  DespacharEnvios,
+} from '../../conversas/index.js';
 import { CloudTasksEnvios } from '../../eventos/index.js';
 import { avaliarEnvioIa } from '../domain/guardrails.js';
 import { TurnosRepository } from '../infra/turnos.repository.js';
@@ -29,6 +32,7 @@ export class ProcessarTurnoIa {
     @Inject(ConversasIaRepository)
     private readonly conversas: ConversasIaRepository,
     @Inject(CloudTasksEnvios) private readonly tasks: CloudTasksEnvios,
+    @Inject(DespacharEnvios) private readonly despachar: DespacharEnvios,
     @Inject(MODELO_IA) private readonly modelo: ModeloIa,
   ) {}
 
@@ -39,12 +43,18 @@ export class ProcessarTurnoIa {
     );
     if (inicio.tipo === 'aguardar')
       await this.tasks.publicarTurnoIa(inicio.pedido);
-    if (inicio.tipo !== 'reservado') return inicio;
+    if (inicio.tipo !== 'reservado') return this.publicarResultado(inicio);
 
     const { pedido } = inicio;
-    const finalizar = (
+    const finalizar = async (
       resultado: Parameters<TurnosRepository['finalizar']>[1],
-    ) => withDeadline(this.turnos.finalizar(pedido, resultado, agora()), 6_000);
+    ) =>
+      this.publicarResultado(
+        await withDeadline(
+          this.turnos.finalizar(pedido, resultado, agora()),
+          6_000,
+        ),
+      );
     const entrada = await withDeadline(
       this.conversas.contextoDaRajada(pedido),
       5_000,
@@ -79,6 +89,7 @@ export class ProcessarTurnoIa {
           decisao: 'respostaPreparada',
           motivo: 'envioDesabilitado',
           resumo: passo.saida.resumo,
+          texto: passo.saida.resposta,
         });
       }
       if (passo.decisao === 'passagemParaHumano' && passo.saida) {
@@ -105,6 +116,27 @@ export class ProcessarTurnoIa {
       decisao: 'passagemSinalizada',
       motivo: 'guardrailsEsgotados',
     });
+  }
+
+  private async publicarResultado(
+    resultado: Exclude<
+      Awaited<ReturnType<TurnosRepository['preparar']>>,
+      { tipo: 'reservado' }
+    >,
+  ) {
+    if (resultado.tipo === 'finalizado') {
+      if (resultado.passagem)
+        await this.tasks.publicarTurnoIa(resultado.passagem);
+      if (resultado.envio) await this.despachar.agendar(resultado.envio);
+      const { decisao, motivo, resumo } = resultado;
+      return {
+        tipo: resultado.tipo,
+        decisao,
+        motivo,
+        ...(resumo && { resumo }),
+      };
+    }
+    return resultado;
   }
 
   private async gerar(

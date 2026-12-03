@@ -4,6 +4,7 @@ import { ConversasModule } from '../conversas/index.js';
 import { EventosModule } from '../eventos/index.js';
 import { MODELO_IA } from './application/modelo-ia.js';
 import { ProcessarTurnoIa } from './application/processar-turno-ia.js';
+import { ProcessarPassagem } from './application/processar-passagem.js';
 import { RecuperarTurnosIa } from './application/recuperar-turnos-ia.js';
 import { IaInternaController } from './ia-interna.controller.js';
 import { IaPersistenciaModule } from './ia-persistencia.module.js';
@@ -17,6 +18,7 @@ import { TurnosRepository } from './infra/turnos.repository.js';
   providers: [
     TurnosRepository,
     ProcessarTurnoIa,
+    ProcessarPassagem,
     RecuperarTurnosIa,
     {
       provide: MODELO_IA,

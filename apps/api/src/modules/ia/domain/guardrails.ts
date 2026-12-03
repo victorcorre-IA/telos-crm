@@ -1,7 +1,10 @@
 import type { Contato, Conversa } from '@telos/contracts';
 
 export function motivoParaIgnorarTurno(
-  conversa: Pick<Conversa, 'revisao' | 'donoId' | 'silenciadaAte' | 'estado'>,
+  conversa: Pick<
+    Conversa,
+    'revisao' | 'donoId' | 'silenciadaAte' | 'estado' | 'passagemPendenteId'
+  >,
   contato: Pick<Contato, 'optOut' | 'forcaHumano' | 'bloqueado'>,
   revisao: number,
   agora: Date,
@@ -11,6 +14,7 @@ export function motivoParaIgnorarTurno(
   if (contato.optOut) return 'optOut';
   if (contato.bloqueado) return 'contatoBloqueado';
   if (contato.forcaHumano) return 'forcaHumano';
+  if (conversa.passagemPendenteId) return 'passagemPendente';
   if (conversa.donoId !== null || conversa.estado === 'comAtendente')
     return 'donoDaConversa';
   if (conversa.silenciadaAte && conversa.silenciadaAte > agora)

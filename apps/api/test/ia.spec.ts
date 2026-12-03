@@ -4,13 +4,22 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { pedidoTurnoIaSchema, turnoIaRegistroSchema } from '@telos/contracts';
+import { getAuth } from 'firebase-admin/auth';
+import {
+  briefingDaPassagemSchema,
+  pedidoPassagemSchema,
+  pedidoTurnoIaSchema,
+  turnoIaRegistroSchema,
+} from '@telos/contracts';
 import { configurarHttp } from '../src/http.js';
 import {
   MODELO_IA,
   type ModeloIa,
 } from '../src/modules/ia/application/modelo-ia.js';
 import { ProcessarTurnoIa } from '../src/modules/ia/application/processar-turno-ia.js';
+import { ProcessarPassagem } from '../src/modules/ia/application/processar-passagem.js';
+import { ProcessarEnvio } from '../src/modules/conversas/application/processar-envio.js';
+import { WahaEnvioClient } from '../src/modules/canais/index.js';
 
 const projeto = 'demo-telos';
 const chave = 'chave-local-publica-do-webhook-de-rajada';
@@ -31,6 +40,7 @@ const resposta = {
   tokens: { entrada: 43, saida: 12 },
 };
 const gerar = vi.fn<ModeloIa['gerar']>();
+const enviarTexto = vi.fn<WahaEnvioClient['enviarTexto']>();
 
 function sinal<T>() {
   let resolver!: (valor: T) => void;
@@ -43,6 +53,8 @@ function sinal<T>() {
 let app: NestExpressApplication;
 let base: string;
 let turno: ProcessarTurnoIa;
+let passagem: ProcessarPassagem;
+let envio: ProcessarEnvio;
 beforeAll(async () => {
   process.env.FIREBASE_PROJECT_ID = projeto;
   process.env.WAHA_WEBHOOK_HMAC_KEY = chave;
@@ -53,6 +65,8 @@ beforeAll(async () => {
   const modulo = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MODELO_IA)
     .useValue({ id: 'modelo-teste', gerar })
+    .overrideProvider(WahaEnvioClient)
+    .useValue({ enviarTexto })
     .compile();
   app = modulo.createNestApplication<NestExpressApplication>({
     logger: false,
@@ -62,6 +76,8 @@ beforeAll(async () => {
   await app.listen(0, '127.0.0.1');
   base = await app.getUrl();
   turno = app.get(ProcessarTurnoIa);
+  passagem = app.get(ProcessarPassagem);
+  envio = app.get(ProcessarEnvio);
 });
 afterAll(async () => {
   await app?.close();
@@ -69,9 +85,12 @@ afterAll(async () => {
 });
 beforeEach(() => {
   gerar.mockReset().mockResolvedValue(resposta);
+  enviarTexto
+    .mockReset()
+    .mockResolvedValue({ estado: 'enviada', wahaMensagemId: 'wa-teste' });
 });
 
-async function cenario(turnosAtivos = true) {
+async function cenario(turnosAtivos = true, enviosAtivos = false) {
   const empresaId = 'empresa-ia-' + randomUUID();
   const token = randomUUID();
   const hash = (...ids: string[]) =>
@@ -89,7 +108,7 @@ async function cenario(turnosAtivos = true) {
     nome: 'Empresa de teste',
     fuso: 'America/Sao_Paulo',
     status: 'ativa',
-    ia: { turnosAtivos },
+    ia: { turnosAtivos, enviosAtivos },
   });
   batch.create(empresa.collection('linhas').doc('linha'), {
     nome: 'Linha do pré-atendimento',
@@ -134,7 +153,8 @@ async function cenario(turnosAtivos = true) {
     db.collection('outbox').where('conversaId', '==', conversaId).get();
   async function pedido() {
     const registros = (await eventos()).docs.filter(
-      (doc) => doc.get('tipo') === 'ai.turn.requested',
+      (doc) =>
+        doc.get('tipo') === 'ai.turn.requested' && doc.get('iaDisponivelEm'),
     );
     expect(registros).toHaveLength(1);
     return pedidoTurnoIaSchema.parse(registros[0].data());
@@ -144,7 +164,80 @@ async function cenario(turnosAtivos = true) {
       (await conversa.collection('turnosIa').doc(id).get()).data(),
     );
   }
-  return { conversa, contato, receber, pedido, checkpoint, eventos };
+  async function pedidoPassagem() {
+    const doc = (await eventos()).docs.find(
+      (item) => item.get('tipo') === 'handoff.requested',
+    );
+    return pedidoPassagemSchema.parse(doc?.data());
+  }
+  async function briefing() {
+    const atendimento = (await conversa.get()).get(
+      'atendimentoAtualId',
+    ) as string;
+    const doc = await conversa
+      .collection('atendimentos')
+      .doc(atendimento)
+      .get();
+    return briefingDaPassagemSchema.parse(doc.get('briefingDaPassagem'));
+  }
+  async function gestor() {
+    const auth = getAuth(admin);
+    const email = randomUUID() + '@telos.example';
+    const password = 'senha-teste-gestor-123';
+    const conta = await auth.createUser({ email, password });
+    await auth.setCustomUserClaims(conta.uid, {
+      empresaId,
+      papel: 'gestor',
+      trocarSenha: false,
+    });
+    const perfil = empresa.collection('atendentes').doc(conta.uid);
+    await perfil.create({
+      nome: 'Gestora de teste',
+      email,
+      papel: 'gestor',
+      ativo: true,
+      primeiroAcessoEm: new Date(),
+      conversasAbertas: 0,
+    });
+    const r = await fetch(
+      'http://' +
+        process.env.FIREBASE_AUTH_EMULATOR_HOST +
+        '/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    expect(r.ok).toBe(true);
+    const { idToken } = (await r.json()) as { idToken: string };
+    return {
+      uid: conta.uid,
+      perfil,
+      atuar: (acao: string, donoId: string | null) =>
+        fetch(base + '/conversas/' + conversa.id + '/' + acao, {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer ' + idToken,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ donoId, revisao: 0 }),
+          signal: AbortSignal.timeout(10_000),
+        }),
+    };
+  }
+  return {
+    conversa,
+    contato,
+    receber,
+    pedido,
+    checkpoint,
+    eventos,
+    pedidoPassagem,
+    briefing,
+    gestor,
+  };
 }
 
 it('fecha a Rajada no prazo, deduplica a reentrega e grava um único Turno com registro de entrada, saída e tokens', async () => {
@@ -223,6 +316,13 @@ it('devolve os motivos de veto para reescrever e sinaliza Passagem para humano a
       (doc) => doc.get('tipo') === 'handoff.requested',
     ),
   ).toHaveLength(1);
+  const encaminhar = await c.pedidoPassagem();
+  await passagem.executar(encaminhar.eventId, encaminhar.iaDisponivelEm);
+  expect(await c.briefing()).toMatchObject({
+    motivo: 'guardrailsEsgotados',
+    falaDoContato: [{ texto: 'Preciso conversar sobre a entrega.' }],
+    leituraIa: null,
+  });
 }, 25_000);
 
 it('aceita a resposta reescrita depois de um veto no JSON', async () => {
@@ -261,6 +361,12 @@ it('preserva a Fila e sinaliza Passagem para humano se o modelo falhar', async (
       (doc) => doc.get('tipo') === 'handoff.requested',
     ),
   ).toHaveLength(1);
+  const encaminhar = await c.pedidoPassagem();
+  await passagem.executar(encaminhar.eventId, encaminhar.iaDisponivelEm);
+  expect(await c.briefing()).toMatchObject({
+    motivo: 'falhaModelo',
+    falaDoContato: [{ texto: 'Preciso de ajuda.' }],
+  });
 }, 25_000);
 
 it('reaplica os bloqueios no fechamento e não chama o modelo para um Opt-out', async () => {
@@ -370,4 +476,119 @@ it('revalida as Travas do bot ao receber a saída do modelo', async () => {
       (doc) => doc.get('tipo') === 'handoff.requested',
     ),
   ).toHaveLength(0);
+}, 25_000);
+
+function duranteJanelaDeEnvio() {
+  const agora = new Date(Date.now() + 24 * 60 * 60_000);
+  agora.setUTCHours(15, 0, 0, 0);
+  return agora;
+}
+
+it('o Opt-out ambíguo com IA desligada avisa uma vez, entrega o Briefing literal e preserva o tempo na Fila', async () => {
+  const c = await cenario(false);
+  const fala = 'Por enquanto, prefiro que não me mandem mensagens.';
+  await c.receber(fala, 'ambigua-1');
+  await c.receber(fala, 'ambigua-1');
+  const pedido = await c.pedidoPassagem();
+  const aguardando = (await c.conversa.get()).get('aguardandoDesde');
+  const resultado = await passagem.executar(pedido.eventId);
+  expect(resultado?.distribuicao?.tipo).toBe('handoff.distribution.requested');
+  expect(await passagem.executar(pedido.eventId)).toBeNull();
+  const briefing = await c.briefing();
+  expect(briefing).toMatchObject({
+    motivo: 'optOutAmbiguo',
+    falaDoContato: [{ texto: fala }],
+    leituraIa: null,
+  });
+  const conversa = await c.conversa.get();
+  expect(conversa.get('donoId')).toBeNull();
+  expect(conversa.get('estado')).toBe('aguardandoHumano');
+  expect(conversa.get('silenciadaAte')).toBeTruthy();
+  expect((await c.contato.get()).data()).toMatchObject({
+    forcaHumano: true,
+    optOut: false,
+  });
+  expect(gerar).not.toHaveBeenCalled();
+
+  expect(resultado?.aviso).toBeTruthy();
+  await envio.executar(resultado!.aviso!.eventId, duranteJanelaDeEnvio());
+  expect(enviarTexto).toHaveBeenCalledOnce();
+  expect(enviarTexto.mock.calls[0][2]).toContain('encaminhar seu atendimento');
+  expect((await c.conversa.get()).get('aguardandoDesde')).toEqual(aguardando);
+  await c.receber(fala, 'ambigua-2');
+  const pendentes = (await c.eventos()).docs.filter(
+    (doc) =>
+      doc.get('tipo') === 'handoff.requested' && doc.get('iaDisponivelEm'),
+  );
+  expect(pendentes).toHaveLength(1);
+  expect((await passagem.executar(pendentes[0].id))?.aviso).toBeNull();
+}, 25_000);
+
+it('revalida o Opt-out inequívoco antes de enviar um aviso já enfileirado', async () => {
+  const c = await cenario(false);
+  await c.receber('Não quero mais receber mensagens de propaganda.');
+  const pedido = await c.pedidoPassagem();
+  const resultado = await passagem.executar(pedido.eventId);
+  expect(resultado?.aviso).toBeTruthy();
+  await c.receber('Não quero mais receber mensagens.');
+  await envio.executar(resultado!.aviso!.eventId, duranteJanelaDeEnvio());
+  expect(enviarTexto).not.toHaveBeenCalled();
+  const aviso = await c.conversa
+    .collection('mensagens')
+    .doc(resultado!.aviso!.mensagemId)
+    .get();
+  expect(aviso.get('estadoEnvio')).toBe('bloqueada');
+  expect((await c.contato.get()).get('optOut')).toBe(true);
+}, 25_000);
+
+it('com envio ativado, um Turno aprovado usa a fila de envio compartilhada', async () => {
+  const c = await cenario(true, true);
+  await c.receber('Onde está o meu pedido?');
+  expect((await c.conversa.get()).get('estado')).toBe('iaAtendendo');
+  const pedido = await c.pedido();
+  expect(
+    await turno.executar(pedido.eventId, () => pedido.fechaEm),
+  ).toMatchObject({ decisao: 'respostaEnfileirada' });
+  const fila = (await c.eventos()).docs.filter(
+    (doc) => doc.get('tipo') === 'message.send.requested',
+  );
+  expect(fila).toHaveLength(1);
+  await envio.executar(fila[0].id, duranteJanelaDeEnvio());
+  await envio.executar(fila[0].id, duranteJanelaDeEnvio());
+  expect(enviarTexto).toHaveBeenCalledOnce();
+  expect(enviarTexto.mock.calls[0][2]).toBe(resposta.saida.resposta);
+  expect((await c.checkpoint(pedido.eventId)).envioDaIa).toBe('enfileirado');
+}, 25_000);
+
+it('Devolver ao bot libera as três Travas, a Capacidade e cancela o aviso da Passagem anterior', async () => {
+  const c = await cenario(true, true);
+  const gestor = await c.gestor();
+  await c.receber('Preciso conferir meu pedido.');
+  const turnoAnterior = await c.pedido();
+  await c.receber('Não quero mais receber mensagens de divulgação.');
+  const pedido = await c.pedidoPassagem();
+  const resultado = await passagem.executar(pedido.eventId);
+  expect((await gestor.atuar('assumir', null)).status).toBe(204);
+  expect((await gestor.perfil.get()).get('conversasAbertas')).toBe(1);
+  expect((await gestor.atuar('devolver-ao-bot', gestor.uid)).status).toBe(204);
+  expect((await c.conversa.get()).data()).toMatchObject({
+    donoId: null,
+    silenciadaAte: null,
+    estado: 'iaAtendendo',
+  });
+  expect((await c.contato.get()).get('forcaHumano')).toBe(false);
+  expect((await gestor.perfil.get()).get('conversasAbertas')).toBe(0);
+  await envio.executar(resultado!.aviso!.eventId, duranteJanelaDeEnvio());
+  expect(enviarTexto).not.toHaveBeenCalled();
+  expect(
+    await turno.executar(turnoAnterior.eventId, () => turnoAnterior.fechaEm),
+  ).toMatchObject({
+    decisao: 'ignorado',
+    motivo: 'botReativado',
+  });
+  await c.receber('Quero saber da entrega do pedido.');
+  const novo = await c.pedido();
+  expect(await turno.executar(novo.eventId, () => novo.fechaEm)).toMatchObject({
+    decisao: 'respostaEnfileirada',
+  });
 }, 25_000);

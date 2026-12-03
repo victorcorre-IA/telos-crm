@@ -2,13 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   envioEventoSchema,
   tarefaDistribuicaoSchema,
-  pedidoTurnoIaSchema,
+  tarefaIaSchema,
   type ResultadoDistribuicao,
   type TarefaDistribuicao,
   type EnvioEvento,
   type EventoAtendimento,
   type MensagemRecebidaEvento,
   type PedidoTurnoIa,
+  type TarefaIa,
 } from '@telos/contracts';
 import {
   FieldValue,
@@ -32,7 +33,7 @@ export class OutboxRepository {
       | EventoAtendimento
       | EnvioEvento
       | TarefaDistribuicao
-      | PedidoTurnoIa,
+      | TarefaIa,
   ) {
     transaction.create(this.ref(evento.eventId), evento);
   }
@@ -73,10 +74,11 @@ export class OutboxRepository {
     return fila.docs.map((doc) => envioEventoSchema.parse(doc.data()));
   }
 
-  async buscarTurnoIa(transaction: Transaction, eventId: string) {
-    const doc = await transaction.get(this.ref(eventId));
+  async buscarTarefaIa(eventId: string, transaction?: Transaction) {
+    const ref = this.ref(eventId);
+    const doc = await (transaction ? transaction.get(ref) : ref.get());
     if (!doc.exists || !doc.get('iaDisponivelEm')) return null;
-    return pedidoTurnoIaSchema.parse(doc.data());
+    return tarefaIaSchema.parse(doc.data());
   }
 
   async buscarTurnosIaDisponiveis(agora: Date) {
@@ -86,7 +88,7 @@ export class OutboxRepository {
       .orderBy('iaDisponivelEm')
       .limit(12)
       .get();
-    return fila.docs.map((doc) => pedidoTurnoIaSchema.parse(doc.data()));
+    return fila.docs.map((doc) => tarefaIaSchema.parse(doc.data()));
   }
 
   estenderRajada(transaction: Transaction, evento: PedidoTurnoIa) {

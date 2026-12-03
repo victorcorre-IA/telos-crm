@@ -14,6 +14,8 @@ import { ConversasDistribuicaoRepository } from './infra/conversas-distribuicao.
 import { ConversasIaRepository } from './infra/conversas-ia.repository.js';
 import { ConversasRepository } from './infra/conversas.repository.js';
 import { EnviosRepository } from './infra/envios.repository.js';
+import { FilaDeEnvio } from './infra/fila-de-envio.js';
+import { PassagensRepository } from './infra/passagens.repository.js';
 import { PrazoDevolucao } from './infra/prazo-devolucao.js';
 
 @Module({
@@ -32,6 +34,8 @@ import { PrazoDevolucao } from './infra/prazo-devolucao.js';
     ConversasIaRepository,
     AtendimentoHumanoRepository,
     EnviosRepository,
+    FilaDeEnvio,
+    PassagensRepository,
     ProcessarEnvio,
     DespacharEnvios,
     PrazoDevolucao,
@@ -40,6 +44,8 @@ import { PrazoDevolucao } from './infra/prazo-devolucao.js';
     RegistrarMensagemRecebida,
     ConversasDistribuicaoRepository,
     ConversasIaRepository,
+    DespacharEnvios,
+    PassagensRepository,
     PrazoDevolucao,
   ],
 })

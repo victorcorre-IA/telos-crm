@@ -4,7 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type {
   EnvioEvento,
-  PedidoTurnoIa,
+  TarefaIa,
   TarefaDistribuicao,
 } from '@telos/contracts';
 import { z } from 'zod';
@@ -53,16 +53,16 @@ export class CloudTasksEnvios {
     });
   }
 
-  agendarTurnoIa(evento: PedidoTurnoIa, recuperacao?: Date) {
+  agendarTurnoIa(evento: TarefaIa, recuperacao?: Date) {
     return this.publicar(
-      'ia',
+      evento.tipo === 'handoff.requested' ? 'ia/passagens' : 'ia',
       evento.eventId,
       evento.iaDisponivelEm,
       recuperacao,
     );
   }
 
-  publicarTurnoIa(evento: PedidoTurnoIa) {
+  publicarTurnoIa(evento: TarefaIa) {
     return this.agendarTurnoIa(evento).catch(() => {
       this.logger.warn({
         evento: 'outbox.ia.agendamento',
@@ -73,7 +73,7 @@ export class CloudTasksEnvios {
   }
 
   private async publicar(
-    destino: 'envios' | 'distribuicao' | 'ia',
+    destino: 'envios' | 'distribuicao' | 'ia' | 'ia/passagens',
     eventId: string,
     disponivelEm: Date,
     recuperacao?: Date,

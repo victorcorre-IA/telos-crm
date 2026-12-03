@@ -79,6 +79,20 @@ export class ConversasController {
     );
   }
 
+  @Post(':id/devolver-ao-bot')
+  @HttpCode(204)
+  devolverAoBot(
+    @Req() req: RequisicaoAutenticada,
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(assumirConversaSchema))
+    esperado: AssumirConversa,
+  ) {
+    const { empresaId, ator } = this.sessao(req);
+    return this.executar(
+      this.atendimento.devolverAoBot(empresaId, id, ator, esperado),
+    );
+  }
+
   @Post(':id/responder')
   @HttpCode(202)
   async responder(

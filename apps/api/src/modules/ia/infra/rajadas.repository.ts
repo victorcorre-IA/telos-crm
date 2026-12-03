@@ -20,6 +20,7 @@ type Recebimento = Pick<
   | 'contatoId'
   | 'revisao'
   | 'ocorridoEm'
+  | 'geracaoBotId'
 >;
 
 @Injectable()
@@ -39,12 +40,10 @@ export class RajadasRepository {
     );
   }
 
-  async registrar(transaction: Transaction, recebimento: Recebimento) {
+  async configuracao(transaction: Transaction, empresaId: string) {
     if (!this.config.get<boolean>('TELOS_TURNOS_IA')) return null;
-    const ref = this.ref(recebimento);
-    const [empresa, rajada] = await transaction.getAll(
-      this.firestore.doc('empresas/' + recebimento.empresaId),
-      ref,
+    const empresa = await transaction.get(
+      this.firestore.doc('empresas/' + empresaId),
     );
     const configuracao = empresaSchema.safeParse(empresa.data());
     if (
@@ -53,8 +52,15 @@ export class RajadasRepository {
       configuracao.data.ia?.turnosAtivos !== true
     )
       return null;
+    return configuracao.data.ia;
+  }
 
-    const atual = rajada.exists ? rajadaSchema.parse(rajada.data()) : null;
+  async registrar(transaction: Transaction, recebimento: Recebimento) {
+    const ref = this.ref(recebimento);
+    const rajada = await transaction.get(ref);
+    const anterior = rajada.exists ? rajadaSchema.parse(rajada.data()) : null;
+    const atual =
+      anterior?.geracaoBotId === recebimento.geracaoBotId ? anterior : null;
     const { abertaEm, fechaEm, continua } = janelaDaRajada(
       atual,
       recebimento.revisao,
@@ -66,6 +72,9 @@ export class RajadasRepository {
       fechaEm,
       revisao: recebimento.revisao,
       mensagens: continua && atual ? atual.mensagens + 1 : 1,
+      ...(recebimento.geracaoBotId && {
+        geracaoBotId: recebimento.geracaoBotId,
+      }),
     };
     const pedido: PedidoTurnoIa = {
       ...recebimento,

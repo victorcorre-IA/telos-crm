@@ -108,6 +108,7 @@ export const turnoIaResumoSchema = z.object({
     "rajadaAberta",
     "processando",
     "respostaPreparada",
+    "respostaEnfileirada",
     "passagemSinalizada",
     "ignorado",
   ]),
@@ -116,6 +117,9 @@ export const turnoIaResumoSchema = z.object({
 export const conversaSchema = atendimentoNaConversaSchema.extend({
   turnoIa: turnoIaResumoSchema.nullable().optional(),
   silenciadaAte: dataSchema.nullable().optional(),
+  passagemPendenteId: documentoIdSchema.nullable().optional(),
+  passagemId: documentoIdSchema.nullable().optional(),
+  geracaoBotId: documentoIdSchema.optional(),
   donoNome: z.string().nullable().optional(),
   criterioDistribuicao: criterioDistribuicaoSchema.nullable().optional(),
   distribuicaoSolicitadaNaRevisao: z.number().int().nonnegative().optional(),
@@ -204,7 +208,12 @@ export const empresaSchema = z.object({
   nome: nomeContaSchema,
   fuso: z.string(),
   status: z.string(),
-  ia: z.object({ turnosAtivos: z.boolean().optional() }).optional(),
+  ia: z
+    .object({
+      turnosAtivos: z.boolean().optional(),
+      enviosAtivos: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export const empresaContaSchema = empresaSchema
@@ -303,16 +312,34 @@ export const estadoEnvioSchema = z.enum([
   "falhou",
 ]);
 
-export const mensagemSaidaSchema = z.object({
+const mensagemSaidaBaseSchema = z.object({
   direcao: z.literal("saida"),
   atendimentoId: documentoIdSchema,
   texto: z.string(),
   enviadaEm: dataSchema,
   estadoEnvio: estadoEnvioSchema,
-  uid: documentoIdSchema,
   wahaMensagemId: documentoIdSchema.optional(),
   motivo: z.string().optional(),
 });
+
+const origemAutomaticaSchema = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("ia"), turnoIaId: documentoIdSchema }),
+  z.object({
+    tipo: z.literal("passagemParaHumano"),
+    passagemId: documentoIdSchema,
+  }),
+]);
+
+export const mensagemSaidaSchema = z.union([
+  mensagemSaidaBaseSchema.extend({
+    uid: documentoIdSchema,
+    origemAutomatica: z.undefined().optional(),
+  }),
+  mensagemSaidaBaseSchema.extend({
+    uid: z.undefined().optional(),
+    origemAutomatica: origemAutomaticaSchema,
+  }),
+]);
 
 export const mensagemPainelSchema = z.object({
   id: documentoIdSchema,
@@ -321,12 +348,42 @@ export const mensagemPainelSchema = z.object({
   enviadaEm: z.iso.datetime(),
   estadoEnvio: estadoEnvioSchema.optional(),
   motivo: z.string().optional(),
+  origemAutomatica: z.enum(["ia", "passagemParaHumano"]).optional(),
+});
+
+export const briefingDaPassagemSchema = z.object({
+  passagemId: documentoIdSchema,
+  ocorridaEm: dataSchema,
+  motivo: z.enum([
+    "modelo",
+    "falhaModelo",
+    "guardrailsEsgotados",
+    "turnoInterrompido",
+    "semTexto",
+    "optOutAmbiguo",
+    "optOutInequivoco",
+  ]),
+  falaDoContato: z
+    .array(
+      z.object({
+        mensagemId: documentoIdSchema,
+        texto: z.string().max(2000),
+        recortada: z.boolean(),
+      }),
+    )
+    .max(8),
+  leituraIa: z.string().max(600).nullable(),
 });
 
 export const mensagensPainelSchema = z.object({
   mensagens: mensagemPainelSchema.array(),
   proximo: documentoIdSchema.nullable(),
   optOut: z.boolean(),
+  briefingDaPassagem: briefingDaPassagemSchema
+    .extend({ ocorridaEm: z.iso.datetime() })
+    .nullable()
+    .optional(),
+  podeDevolverAoBot: z.boolean().optional(),
 });
 
 export const respostaEnfileiradaSchema = z.object({
@@ -393,6 +450,9 @@ export const pedidoDistribuicaoSchema = z.discriminatedUnion("tipo", [
   mensagemRecebidaEventoSchema.extend(pedidoBaseSchema.shape),
   novaTentativaDistribuicaoSchema,
   pedidoBaseSchema.extend({ tipo: z.literal("conversation.returned") }),
+  pedidoBaseSchema.extend({
+    tipo: z.literal("handoff.distribution.requested"),
+  }),
 ]);
 
 const pedidoDevolucaoSchema = pedidoBaseSchema
@@ -461,6 +521,7 @@ export const rajadaSchema = z.object({
   abertaEm: dataSchema,
   fechaEm: dataSchema,
   mensagens: z.number().int().positive(),
+  geracaoBotId: documentoIdSchema.optional(),
 });
 export const pedidoTurnoIaSchema = rajadaSchema.extend({
   tipo: z.literal("ai.turn.requested"),
@@ -475,6 +536,20 @@ export const mensagemContextoIaSchema = z.object({
   papel: z.enum(["contato", "atendente"]),
   texto: z.string().max(1200),
 });
+export const pedidoPassagemSchema = eventoAtendimentoSchema
+  .omit({ tipo: true, revisao: true, motivoIa: true })
+  .extend({
+    tipo: z.literal("handoff.requested"),
+    revisao: z.number().int().nonnegative(),
+    iaDisponivelEm: dataSchema,
+    mensagemId: documentoIdSchema.optional(),
+    motivo: briefingDaPassagemSchema.shape.motivo,
+    leituraIa: briefingDaPassagemSchema.shape.leituraIa,
+  });
+export const tarefaIaSchema = z.discriminatedUnion("tipo", [
+  pedidoTurnoIaSchema,
+  pedidoPassagemSchema,
+]);
 export const saidaModeloIaSchema = z.object({
   decisao: z.enum(["responder", "passagemParaHumano"]),
   resposta: z.string().trim().max(1200),
@@ -506,15 +581,23 @@ export const turnoIaRegistroSchema = z.object({
   entrada: z.array(mensagemContextoIaSchema).optional(),
   tentativas: z.array(tentativaTurnoIaSchema).max(3),
   decisao: z
-    .enum(["respostaPreparada", "passagemSinalizada", "ignorado"])
+    .enum([
+      "respostaPreparada",
+      "respostaEnfileirada",
+      "passagemSinalizada",
+      "ignorado",
+    ])
     .optional(),
   motivo: z.string().optional(),
   resumo: z.string().optional(),
-  envioDaIa: z.literal("desabilitado"),
+  envioDaIa: z.enum(["desabilitado", "enfileirado"]),
 });
 
 export type Rajada = z.infer<typeof rajadaSchema>;
 export type PedidoTurnoIa = z.infer<typeof pedidoTurnoIaSchema>;
+export type PedidoPassagem = z.infer<typeof pedidoPassagemSchema>;
+export type TarefaIa = z.infer<typeof tarefaIaSchema>;
+export type BriefingDaPassagem = z.infer<typeof briefingDaPassagemSchema>;
 export type MensagemContextoIa = z.infer<typeof mensagemContextoIaSchema>;
 export type SaidaModeloIa = z.infer<typeof saidaModeloIaSchema>;
 export type TokensIa = z.infer<typeof tokensIaSchema>;

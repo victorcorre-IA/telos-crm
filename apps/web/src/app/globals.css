@@ -510,3 +510,33 @@ button:disabled {
   color: #284638;
   font-size: .88rem;
 }
+
+.briefing-passagem {
+  padding: .85rem 1rem;
+  border-bottom: 1px solid #d6e4dc;
+  background: #eef5f1;
+  color: #284638;
+  font-size: .88rem;
+  overflow: auto;
+  max-height: 17rem;
+}
+
+.briefing-passagem h3, .briefing-passagem p, .briefing-passagem dl, .briefing-passagem dd {
+  margin: 0;
+}
+
+.briefing-passagem dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .75rem;
+  margin-top: .7rem;
+}
+
+.briefing-passagem dt { font-weight: 650; }
+.briefing-passagem dd { overflow-wrap: anywhere; }
+.briefing-passagem blockquote {
+  margin: .3rem 0;
+  padding-left: .55rem;
+  border-left: 2px solid #7aaa91;
+  white-space: pre-wrap;
+}

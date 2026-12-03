@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   turnoIaRegistroSchema,
   type PedidoTurnoIa,
+  type PedidoPassagem,
   type TurnoIaRegistro,
   type TurnoIaResumo,
 } from '@telos/contracts';
@@ -13,8 +14,19 @@ import { OutboxRepository } from '../../eventos/index.js';
 import { motivoParaIgnorarTurno } from '../domain/guardrails.js';
 import { RajadasRepository } from './rajadas.repository.js';
 
-type Decisao = NonNullable<TurnoIaRegistro['decisao']>;
-type Resultado = { decisao: Decisao; motivo: string; resumo?: string };
+type Resultado =
+  | {
+      decisao: 'passagemSinalizada';
+      motivo: PedidoPassagem['motivo'];
+      resumo?: string;
+    }
+  | {
+      decisao: 'respostaPreparada';
+      motivo: 'envioDesabilitado';
+      resumo: string;
+      texto: string;
+    }
+  | { decisao: 'ignorado'; motivo: string };
 type Checkpoint = Pick<TurnoIaRegistro, 'modelo' | 'entrada' | 'tentativas'>;
 type Dados = Awaited<ReturnType<ConversasIaRepository['buscar']>>;
 
@@ -38,6 +50,8 @@ export class TurnosRepository {
   private motivo(dados: Dados, pedido: PedidoTurnoIa, agora: Date) {
     if (!dados || dados.conversa.contatoId !== pedido.contatoId)
       return 'conversaIndisponivel';
+    if (dados.conversa.geracaoBotId !== pedido.geracaoBotId)
+      return 'botReativado';
     if (
       !this.config.get<boolean>('TELOS_TURNOS_IA') ||
       dados.empresa.status !== 'ativa' ||
@@ -72,34 +86,69 @@ export class TurnosRepository {
     resultado: Resultado,
     agora: Date,
   ) {
+    const envio =
+      resultado.decisao === 'respostaPreparada' &&
+      dados?.empresa.ia?.enviosAtivos &&
+      dados.conversa.estado === 'iaAtendendo' &&
+      dados.conversa.turnoIa?.rajadaId === pedido.eventId
+        ? this.conversas.enfileirarRespostaIa(
+            transaction,
+            pedido,
+            dados.conversa,
+            resultado.texto,
+            agora,
+          )
+        : null;
+    const decisao = envio ? 'respostaEnfileirada' : resultado.decisao;
+    const motivo = envio ? 'envioEnfileirado' : resultado.motivo;
+    const resumo = 'resumo' in resultado ? resultado.resumo : undefined;
     transaction.update(this.ref(pedido), {
-      ...resultado,
+      decisao,
+      motivo,
+      ...(resumo && { resumo }),
       estado: 'concluido',
       concluidoEm: agora,
+      envioDaIa: envio ? 'enfileirado' : 'desabilitado',
     });
     this.outbox.concluirTurnoIa(transaction, pedido.eventId);
-    this.resumir(transaction, pedido, dados, resultado.decisao);
-    if (resultado.decisao === 'passagemSinalizada') {
-      this.outbox.registrar(transaction, {
-        tipo: 'handoff.requested',
-        eventId: 'passagem_' + pedido.eventId,
-        traceId: pedido.traceId,
-        empresaId: pedido.empresaId,
-        conversaId: pedido.conversaId,
-        contatoId: pedido.contatoId,
-        revisao: pedido.revisao,
-        ocorridoEm: agora,
-        turnoIaId: pedido.eventId,
-        motivoIa: resultado.motivo,
-      });
+    this.resumir(transaction, pedido, dados, decisao);
+    const passagem: PedidoPassagem | null =
+      resultado.decisao === 'passagemSinalizada'
+        ? {
+            tipo: 'handoff.requested',
+            eventId: 'passagem_' + pedido.eventId,
+            traceId: pedido.traceId,
+            empresaId: pedido.empresaId,
+            conversaId: pedido.conversaId,
+            contatoId: pedido.contatoId,
+            revisao: pedido.revisao,
+            ocorridoEm: agora,
+            turnoIaId: pedido.eventId,
+            motivo: resultado.motivo,
+            leituraIa: resultado.resumo ?? null,
+            iaDisponivelEm: agora,
+          }
+        : null;
+    if (passagem) {
+      this.conversas.prepararPassagem(transaction, pedido, passagem);
+      this.outbox.registrar(transaction, passagem);
     }
+    return {
+      tipo: 'finalizado' as const,
+      decisao,
+      motivo,
+      ...(resumo && { resumo }),
+      passagem,
+      envio,
+    };
   }
 
   preparar(eventId: string, agora: Date) {
     return this.firestore.runTransaction(
       async (transaction) => {
-        const pedido = await this.outbox.buscarTurnoIa(transaction, eventId);
-        if (!pedido) return { tipo: 'encerrado' as const };
+        const pedido = await this.outbox.buscarTarefaIa(eventId, transaction);
+        if (pedido?.tipo !== 'ai.turn.requested')
+          return { tipo: 'encerrado' as const };
         if (pedido.iaDisponivelEm > agora)
           return { tipo: 'aguardar' as const, pedido };
 
@@ -130,8 +179,7 @@ export class TurnosRepository {
           const resultado: Resultado = motivo
             ? { decisao: 'ignorado', motivo }
             : { decisao: 'passagemSinalizada', motivo: 'turnoInterrompido' };
-          this.concluir(transaction, pedido, dados, resultado, agora);
-          return { tipo: 'finalizado' as const, ...resultado };
+          return this.concluir(transaction, pedido, dados, resultado, agora);
         }
 
         this.resumir(transaction, pedido, dados, 'processando');
@@ -178,8 +226,7 @@ export class TurnosRepository {
         const final: Resultado = motivo
           ? { decisao: 'ignorado', motivo }
           : resultado;
-        this.concluir(transaction, pedido, dados, final, agora);
-        return { tipo: 'finalizado' as const, ...final };
+        return this.concluir(transaction, pedido, dados, final, agora);
       },
       { maxAttempts: 3 },
     );

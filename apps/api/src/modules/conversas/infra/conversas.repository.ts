@@ -5,6 +5,7 @@ import {
   type Contato,
   type MensagemRecebida,
   type MensagemRecebidaEvento,
+  type PedidoPassagem,
 } from '@telos/contracts';
 import type { Firestore } from 'firebase-admin/firestore';
 import { FIRESTORE } from '../../../infra/firebase.module.js';
@@ -24,6 +25,7 @@ type Recebimento = {
   traceId: string;
   contatoNovo: Contato;
   mensagem: Omit<MensagemRecebida, 'atendimentoId'>;
+  optOutAmbiguo: boolean;
 };
 
 @Injectable()
@@ -48,6 +50,7 @@ export class ConversasRepository {
       traceId,
       contatoNovo,
       mensagem,
+      optOutAmbiguo,
     } = recebimento;
     const empresaRef = this.firestore.collection('empresas').doc(empresaId);
     const contatoRef = empresaRef.collection('contatos').doc(contatoId);
@@ -76,14 +79,63 @@ export class ConversasRepository {
             },
           });
 
+          const optOut = contato.optOut || contatoNovo.optOut;
+          const ia =
+            atendimento.donoId === null
+              ? await this.rajadas.configuracao(transaction, empresaId)
+              : null;
+          if (
+            !atual &&
+            ia?.enviosAtivos &&
+            !optOut &&
+            !optOutAmbiguo &&
+            !contato.forcaHumano &&
+            !contato.bloqueado
+          )
+            atendimento.estado = 'iaAtendendo';
+          if (
+            atendimento.estado === 'iaAtendendo' &&
+            (!ia?.enviosAtivos ||
+              optOut ||
+              optOutAmbiguo ||
+              contato.forcaHumano ||
+              contato.bloqueado)
+          )
+            atendimento.estado = 'aguardandoHumano';
+
+          const passagem: PedidoPassagem | null =
+            (optOutAmbiguo || (optOut && atual?.estado === 'iaAtendendo')) &&
+            (atual?.revisao !== atendimento.revisao ||
+              !atual.passagemPendenteId)
+              ? {
+                  tipo: 'handoff.requested',
+                  eventId: hashIds('handoff.requested', eventId),
+                  traceId,
+                  empresaId,
+                  conversaId,
+                  contatoId,
+                  mensagemId,
+                  revisao: atendimento.revisao,
+                  ocorridoEm: mensagem.recebidaEm,
+                  iaDisponivelEm: mensagem.recebidaEm,
+                  motivo: optOut ? 'optOutInequivoco' : 'optOutAmbiguo',
+                  leituraIa: null,
+                }
+              : null;
           const solicitarDistribuicao =
+            !passagem &&
+            !atual?.passagemPendenteId &&
             atendimento.estado === 'aguardandoHumano' &&
             atendimento.donoId === null &&
-            (atual?.distribuicaoSolicitadaNaRevisao !== atendimento.revisao ||
+            (atual?.estado === 'iaAtendendo' ||
+              atual?.distribuicaoSolicitadaNaRevisao !== atendimento.revisao ||
               atual.distribuicaoPedidoId === undefined);
-          const optOut = contato.optOut || contatoNovo.optOut;
           const rajada =
-            atendimento.donoId === null
+            ia &&
+            atendimento.donoId === null &&
+            !passagem &&
+            !atual?.passagemPendenteId &&
+            !contato.forcaHumano
               ? await this.rajadas.registrar(transaction, {
                   eventId,
                   traceId,
@@ -92,6 +144,9 @@ export class ConversasRepository {
                   contatoId,
                   revisao: atendimento.revisao,
                   ocorridoEm: mensagem.recebidaEm,
+                  ...(atual?.geracaoBotId && {
+                    geracaoBotId: atual.geracaoBotId,
+                  }),
                 })
               : null;
           const prazo =
@@ -147,7 +202,10 @@ export class ConversasRepository {
               ...atendimento,
               ...(atual?.revisao !== atendimento.revisao && {
                 turnoIa: null,
+                passagemId: null,
+                passagemPendenteId: null,
               }),
+              ...(passagem && { passagemPendenteId: passagem.eventId }),
               ...(rajada && { turnoIa: rajada.resumo }),
               ...(atendimento.donoId === null && {
                 donoNome: null,
@@ -188,13 +246,14 @@ export class ConversasRepository {
             }),
           };
           this.outbox.registrarMensagemRecebida(transaction, evento);
+          if (passagem) this.outbox.registrar(transaction, passagem);
           const distribuicao = evento.distribuicaoPendenteEm
             ? {
                 ...evento,
                 distribuicaoPendenteEm: evento.distribuicaoPendenteEm,
               }
             : prazo;
-          return { distribuicao, ia: rajada?.pedido };
+          return { distribuicao, ia: passagem ?? rajada?.pedido };
         },
         { maxAttempts: 3 },
       );
