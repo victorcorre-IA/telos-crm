@@ -24,26 +24,51 @@ try {
   const token = 'token-publico-da-linha-demo';
   const papel = 'gestor';
 
-  await auth
-    .createUser({ uid, email, password: senha })
-    .catch((error: unknown) => {
+  async function garantirIdentidade(id: string, endereco: string) {
+    try {
+      await auth.createUser({ uid: id, email: endereco, password: senha });
+    } catch (error) {
       if (
         !(error instanceof Error) ||
         !('code' in error) ||
         error.code !== 'auth/uid-already-exists'
       )
         throw error;
+    }
+  }
+
+  const equipeUid = 'equipe-telos-demo';
+  const equipeEmail = 'equipe@telos.example';
+  await garantirIdentidade(equipeUid, equipeEmail);
+  await auth.setCustomUserClaims(equipeUid, {
+    papel: 'equipeTelos',
+    trocarSenha: false,
+  });
+  await garantirIdentidade(uid, email);
+  const gestorAuth = await auth.getUser(uid);
+  if (!gestorAuth.customClaims)
+    await auth.setCustomUserClaims(uid, {
+      empresaId,
+      papel,
+      trocarSenha: false,
     });
-  await auth.setCustomUserClaims(uid, { empresaId, papel, trocarSenha: false });
 
   const empresa = firestore.collection('empresas').doc(empresaId);
+  const equipeTelos = firestore.collection('equipeTelos').doc(equipeUid);
   const gestor = empresa.collection('atendentes').doc(uid);
   const linha = empresa.collection('linhas').doc(linhaId);
   const webhook = firestore
     .collection('webhooksWaha')
     .doc(createHash('sha256').update(token).digest('hex'));
   await firestore.runTransaction(async (transaction) => {
-    const perfil = await transaction.get(gestor);
+    const [perfil, equipe] = await transaction.getAll(gestor, equipeTelos);
+    if (!equipe.exists) {
+      transaction.create(equipeTelos, {
+        nome: 'Equipe Telos de demonstração',
+        email: equipeEmail,
+        ativo: true,
+      });
+    }
     transaction.set(
       empresa,
       {
@@ -75,7 +100,9 @@ try {
     );
     transaction.set(webhook, { empresaId, linhaId });
   });
-  process.stdout.write('Empresa, Linha e Gestor disponíveis no emulador.\n');
+  process.stdout.write(
+    'Empresa, Linha, Gestor e Equipe Telos disponíveis no emulador.\n',
+  );
 } finally {
   await deleteApp(app);
 }

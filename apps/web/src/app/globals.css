@@ -159,3 +159,128 @@ h1 {
     text-align: start;
   }
 }
+
+.acoes-cabecalho, .barra-contas {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.barra-contas {
+  margin-bottom: 1.2rem;
+  justify-content: space-between;
+}
+
+.texto-auxiliar {
+  color: #485e54;
+  overflow-wrap: anywhere;
+}
+
+.painel-login > .texto-auxiliar {
+  margin: -.6rem 0 1.25rem;
+}
+
+.central-contas {
+  width: min(100%, 78rem);
+}
+
+.layout-contas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.layout-contas:has(> .bloco-contas) {
+  grid-template-columns: minmax(16rem, .7fr) minmax(0, 1.3fr);
+}
+
+.gestao-empresa {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.bloco-contas {
+  border: 1px solid #dce8e3;
+  border-radius: 1rem;
+  background: #fff;
+  padding: 1.15rem;
+}
+
+.bloco-contas h2 {
+  margin-bottom: .5rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.bloco-contas input {
+  display: block;
+  margin-top: .15rem;
+}
+
+.seletor-empresa {
+  display: grid;
+  gap: .35rem;
+  font-weight: 650;
+}
+
+.seletor-empresa select, .contas-lista select {
+  border: 1px solid #a9bfb6;
+  border-radius: .5rem;
+  padding: .55rem;
+  background: #fff;
+}
+
+.aviso-contas {
+  margin-bottom: 1rem;
+  padding: .65rem .85rem;
+  border: 1px solid #a3d2bf;
+  border-radius: .5rem;
+  background: #eaf7f0;
+  color: #16584b;
+}
+
+.rolagem-contas {
+  overflow-x: auto;
+}
+
+.contas-lista table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.contas-lista th, .contas-lista td {
+  border-top: 1px solid #e1ebe6;
+  padding: .65rem .85rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.contas-lista th {
+  background: #f5f9f7;
+  font-size: .88rem;
+  white-space: nowrap;
+}
+
+.contas-lista .botao-secundario {
+  white-space: nowrap;
+}
+
+.email-conta {
+  display: block;
+  font-size: .88rem;
+}
+
+button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+@media (max-width: 48rem) {
+  .layout-contas:has(> .bloco-contas) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -4,6 +4,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { firebaseCliente } from '@/lib/firebase';
+import { consultarSessao, destinoSessao, senhaProvisoriaPendente } from '@/lib/sessao';
 
 export function FormularioLogin() {
   const router = useRouter();
@@ -16,11 +17,15 @@ export function FormularioLogin() {
     setErro(false);
     setEntrando(true);
     try {
-      await signInWithEmailAndPassword(
+      const { user } = await signInWithEmailAndPassword(
         firebaseCliente().auth, String(dados.get('email')).trim(), String(dados.get('senha')),
       );
-      router.replace('/central');
-    } catch {
+      router.replace(destinoSessao(await consultarSessao(user)));
+    } catch (erro) {
+      if (senhaProvisoriaPendente(erro)) {
+        router.replace('/trocar-senha');
+        return;
+      }
       setErro(true);
       setEntrando(false);
     }

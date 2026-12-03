@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateConfig } from './config/env.js';
 import { FirebaseModule } from './infra/firebase.module.js';
-import { AcessoModule } from './modules/acesso/acesso.module.js';
+import { AcessoModule } from './modules/acesso/index.js';
+import { ContasModule } from './modules/contas/contas.module.js';
 import { CanaisModule } from './modules/canais/canais.module.js';
 
 @Module({
@@ -11,6 +12,7 @@ import { CanaisModule } from './modules/canais/canais.module.js';
     FirebaseModule,
     CanaisModule,
     AcessoModule,
+    ContasModule,
   ],
 })
 export class AppModule {}

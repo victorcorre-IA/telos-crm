@@ -14,3 +14,9 @@ Não há cadastro aberto. Na contratação, a **Equipe Telos** cria a **Empresa*
 
 - **Convite por email com link para definir a senha**: descartado por enquanto; o Telos acompanha a implantação de cada cliente e entrega o acesso pessoalmente.
 - **Cadastro aberto**: fora da fase 1; traria cobrança, verificação e abuso para resolver.
+
+## Aplicação da autorização
+
+Para Gestores e Atendentes, a API e as regras de leitura do Firestore comparam o papel e a revisão de acesso do token com o perfil ativo na Empresa. A revisão sobe quando o papel muda ou a conta é desativada. Um token emitido antes da mudança perde acesso mesmo se a pessoa voltar ao papel anterior. A mudança de papel suspende a identidade no Firebase Auth enquanto atualiza as claims e revoga as sessões. A identidade volta a aceitar login com o papel atualizado. A desativação mantém a identidade bloqueada.
+
+O endpoint de troca da Senha provisória confirma a senha atual no Firebase Auth e atualiza a senha antes de gravar o primeiro acesso. A atualização é serializada por perfil. A criação de Empresa e Gestor grava os dois documentos na mesma transação. A identidade começa desativada e é liberada depois de gravar o perfil e as claims. Repetir o cadastro com o mesmo e-mail na mesma Empresa reaproveita a identidade e preserva a senha cadastrada na primeira tentativa.

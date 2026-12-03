@@ -1,10 +1,12 @@
 import { defineConfig } from '@playwright/test';
 
+const reuseExistingServer = process.env.TELOS_E2E_SERVIDORES_ATIVOS === '1';
+
 export default defineConfig({
   testDir: 'tests',
   use: { baseURL: 'http://127.0.0.1:3000', browserName: 'chromium' },
   webServer: [
-    { command: 'pnpm dev:api', port: 3001, timeout: 120_000 },
-    { command: 'pnpm dev:web', url: 'http://127.0.0.1:3000', timeout: 120_000 },
+    { command: 'pnpm dev:api', port: 3001, timeout: 120_000, reuseExistingServer },
+    { command: 'pnpm dev:web', url: 'http://127.0.0.1:3000', timeout: 120_000, reuseExistingServer },
   ],
 });

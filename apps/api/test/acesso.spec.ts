@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { z } from 'zod';
 import { configurarHttp } from '../src/http.js';
@@ -51,6 +52,15 @@ async function entrar(claims: typeof gestor) {
   const email = `gestor-${randomUUID()}@example.test`;
   const usuario = await auth.createUser({ email, password: senha });
   await auth.setCustomUserClaims(usuario.uid, claims);
+  await getFirestore(admin)
+    .doc(`empresas/${claims.empresaId}/atendentes/${usuario.uid}`)
+    .set({
+      nome: 'Gestor de teste',
+      email,
+      papel: claims.papel,
+      ativo: true,
+      primeiroAcessoEm: claims.trocarSenha ? null : new Date(),
+    });
   try {
     const resposta = await fetch(
       `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key`,
@@ -110,6 +120,17 @@ it('permite a consulta do Gestor na própria Empresa e nega acesso indevido', as
   });
   try {
     await ambiente.withSecurityRulesDisabled(async (contexto) => {
+      await setDoc(
+        doc(
+          contexto.firestore(),
+          'empresas/empresa-acesso/atendentes/gestor-acesso',
+        ),
+        {
+          papel: 'gestor',
+          ativo: true,
+          primeiroAcessoEm: new Date(),
+        },
+      );
       await setDoc(
         doc(
           contexto.firestore(),

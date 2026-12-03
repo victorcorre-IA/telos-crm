@@ -34,3 +34,13 @@ pnpm test
 ```
 
 O comando de teste inicia e encerra seus próprios emuladores, API e Central. Libere as portas locais 3000, 3001, 8080 e 9099 antes de rodá-lo.
+
+## Experimentar Contas
+
+Com o mesmo ambiente local iniciado e `pnpm seed` executado, entre pela [tela de login](http://127.0.0.1:3000/login) como `equipe@telos.example` com a senha de demonstração `Telos-demo-123!`.
+
+1. Em **Contas**, crie uma Empresa com o nome, o e-mail e a Senha provisória do primeiro Gestor.
+2. Saia e entre como o Gestor criado. Escolha uma nova senha na tela obrigatória. O painel abre a Central.
+3. Abra **Gerenciar Contas** na Central para criar ou desativar um Atendente. A Equipe Telos escolhe a Empresa em **Contas** para administrar seus Atendentes e alterar papéis.
+
+Em um ambiente fora do emulador, a API recebe `FIREBASE_WEB_API_KEY` para confirmar a senha atual pelo Firebase Auth.

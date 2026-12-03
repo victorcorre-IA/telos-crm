@@ -3,13 +3,14 @@
 import { conversaSchema, type Conversa } from '@telos/contracts';
 import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query, type Unsubscribe } from 'firebase/firestore';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { firebaseCliente } from '@/lib/firebase';
-import { consultarSessao } from '@/lib/sessao';
+import { consultarSessao, senhaProvisoriaPendente } from '@/lib/sessao';
 
 type Item = { id: string; conversa: Conversa };
-type Lista = { tipo: 'carregando' | 'erro' } | { tipo: 'pronta'; itens: Item[] };
+type Lista = { tipo: 'carregando' | 'erro' | 'atendente' } | { tipo: 'pronta'; itens: Item[] };
 
 const estados: Record<Conversa['estado'], string> = {
   aguardandoHumano: 'Aguardando humano',
@@ -48,8 +49,12 @@ export function ListaConversas() {
         cancelarSessao = consulta;
         void consultarSessao(usuario, consulta.signal).then((sessao) => {
           if (consulta.signal.aborted) return;
-          if (sessao.papel !== 'gestor') {
-            falhar();
+          if (sessao.papel === 'equipeTelos') {
+            router.replace('/contas');
+            return;
+          }
+          if (sessao.papel === 'atendente') {
+            setLista({ tipo: 'atendente' });
             return;
           }
 
@@ -70,8 +75,10 @@ export function ListaConversas() {
             },
             falhar,
           );
-        }).catch(() => {
-          if (!consulta.signal.aborted) falhar();
+        }).catch((erro: unknown) => {
+          if (consulta.signal.aborted) return;
+          if (senhaProvisoriaPendente(erro)) router.replace('/trocar-senha');
+          else falhar();
         });
       }, falhar);
     } catch {
@@ -99,10 +106,14 @@ export function ListaConversas() {
     <section aria-label="Conversas" className="painel-conversas">
       <header className="cabecalho-lista">
         <h2>Conversas</h2>
-        <button className="botao-secundario" onClick={sair} type="button">Sair</button>
+        <div className="acoes-cabecalho">
+          {lista.tipo === 'pronta' && <Link className="botao-secundario" href="/contas">Gerenciar Contas</Link>}
+          <button className="botao-secundario" onClick={sair} type="button">Sair</button>
+        </div>
       </header>
       {erroAoSair && <p className="erro" role="alert">Não foi possível sair. Tente de novo.</p>}
       {lista.tipo === 'carregando' && <p className="estado-lista" role="status">Carregando Conversas…</p>}
+      {lista.tipo === 'atendente' && <p className="estado-lista" role="status">Seu acesso como Atendente está pronto.</p>}
       {lista.tipo === 'erro' && (
         <div className="estado-lista">
           <p className="erro" role="alert">Não foi possível carregar as Conversas.</p>

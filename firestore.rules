@@ -1,11 +1,20 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function gestorAtivo(empresaId) {
+      let perfil = get(/databases/$(database)/documents/empresas/$(empresaId)/atendentes/$(request.auth.uid)).data;
+      return perfil.ativo == true
+        && perfil.papel == 'gestor'
+        && perfil.primeiroAcessoEm is timestamp
+        && perfil.get('revisaoAcesso', 0) == request.auth.token.get('revisaoAcesso', 0);
+    }
+
     match /empresas/{empresaId}/conversas/{conversaId} {
       allow read: if request.auth != null
         && request.auth.token.empresaId == empresaId
         && request.auth.token.papel == 'gestor'
-        && request.auth.token.trocarSenha == false;
+        && request.auth.token.trocarSenha == false
+        && gestorAtivo(empresaId);
     }
   }
 }

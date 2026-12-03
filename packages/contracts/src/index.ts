@@ -42,6 +42,7 @@ export const claimsFirebaseSchema = z.discriminatedUnion("papel", [
     papel: z.enum(["gestor", "atendente"]),
     empresaId: documentoIdSchema,
     trocarSenha: z.boolean(),
+    revisaoAcesso: z.number().int().nonnegative().optional(),
   }),
   z.object({
     papel: z.literal("equipeTelos"),
@@ -130,3 +131,89 @@ export type MensagemRecebida = z.infer<typeof mensagemRecebidaSchema>;
 export type MensagemRecebidaEvento = z.infer<
   typeof mensagemRecebidaEventoSchema
 >;
+
+const nomeContaSchema = z.string().trim().min(1).max(160);
+const emailContaSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .pipe(z.email());
+const senhaNovaSchema = z.string().min(8).max(128);
+
+export const papelAtendenteSchema = z.enum(["gestor", "atendente"]);
+
+export const criarAtendenteSchema = z.strictObject({
+  nome: nomeContaSchema,
+  email: emailContaSchema,
+  senhaProvisoria: senhaNovaSchema,
+});
+
+export const criarEmpresaSchema = z.strictObject({
+  nome: nomeContaSchema,
+  gestor: criarAtendenteSchema,
+});
+
+export const trocarSenhaProvisoriaSchema = z
+  .strictObject({
+    senhaAtual: z.string().min(1).max(128),
+    novaSenha: senhaNovaSchema,
+  })
+  .refine(({ senhaAtual, novaSenha }) => senhaAtual !== novaSenha, {
+    message: "Escolha uma senha diferente da Senha provisória.",
+    path: ["novaSenha"],
+  });
+
+export const mudarPapelSchema = z.strictObject({ papel: papelAtendenteSchema });
+
+export const empresaSchema = z.object({
+  nome: nomeContaSchema,
+  fuso: z.string(),
+  status: z.string(),
+});
+
+export const empresaContaSchema = empresaSchema
+  .pick({ nome: true })
+  .extend({ id: documentoIdSchema });
+
+export const perfilAtendenteSchema = z.object({
+  nome: nomeContaSchema,
+  email: emailContaSchema,
+  papel: papelAtendenteSchema,
+  ativo: z.boolean(),
+  primeiroAcessoEm: dataSchema.nullable(),
+  trocaSenhaAte: dataSchema.optional(),
+  revisaoAcesso: z.number().int().nonnegative().default(0),
+});
+
+export const membroEquipeTelosSchema = z.object({
+  nome: nomeContaSchema,
+  email: emailContaSchema,
+  ativo: z.boolean(),
+});
+
+export const atendenteContaSchema = perfilAtendenteSchema
+  .pick({
+    nome: true,
+    email: true,
+    papel: true,
+    ativo: true,
+  })
+  .extend({ uid: documentoIdSchema, trocarSenha: z.boolean() });
+
+export const empresaCriadaSchema = z.object({
+  empresaId: documentoIdSchema,
+  gestor: atendenteContaSchema,
+});
+
+export type CriarEmpresa = z.infer<typeof criarEmpresaSchema>;
+export type CriarAtendente = z.infer<typeof criarAtendenteSchema>;
+export type TrocarSenhaProvisoria = z.infer<typeof trocarSenhaProvisoriaSchema>;
+export type PapelAtendente = z.infer<typeof papelAtendenteSchema>;
+export type PerfilAtendente = z.infer<typeof perfilAtendenteSchema>;
+export type AtendenteConta = z.infer<typeof atendenteContaSchema>;
+
+export const erroApiSchema = z.object({
+  codigo: z.string().optional(),
+  message: z.string().optional(),
+});
